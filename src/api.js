@@ -22,7 +22,42 @@ export const api = {
   saveWorkspace: (ws) => post('/api/workspace', ws, 'PUT'),
   pickFolder: () => post('/api/pick-folder', {}),
   info: () => fetch('/api/info').then(json),
+  gitStatus: (p) => fetch(`/api/git/status?path=${q(p)}`).then(json),
+  gitShow: (root, rel) => fetch(`/api/git/show?root=${q(root)}&rel=${q(rel)}`).then(json),
 };
+
+// Stable per-project colour (same folder -> same colour every session).
+const PROJECT_COLORS = ['#4fc3ff', '#ff7ad9', '#ffd84a', '#7dff8a', '#b48cff', '#ff9f40', '#40e0d0', '#ff6b6b'];
+const normKey = (p) => String(p || '').toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '');
+const hashIndex = (s) => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h % PROJECT_COLORS.length;
+};
+let assigned = new Map();
+
+// Give workspace projects distinct colours: each starts at its hashed colour and
+// moves to the next free one on a clash (stable as long as the project list is).
+export const assignProjectColors = (paths) => {
+  const next = new Map();
+  const used = new Set();
+  for (const p of paths) {
+    const k = normKey(p);
+    let i = hashIndex(k);
+    for (let n = 0; n < PROJECT_COLORS.length && used.has(i); n++) i = (i + 1) % PROJECT_COLORS.length;
+    used.add(i);
+    next.set(k, PROJECT_COLORS[i]);
+  }
+  assigned = next;
+};
+
+export const projectColor = (p) => assigned.get(normKey(p)) || PROJECT_COLORS[hashIndex(normKey(p))];
+
+// Diff tabs are keyed "diff::<abs path>" so they can sit beside normal file tabs.
+export const DIFF_PREFIX = 'diff::';
+export const isDiffKey = (k) => typeof k === 'string' && k.startsWith(DIFF_PREFIX);
+export const diffKey = (p) => DIFF_PREFIX + p;
+export const diffTarget = (k) => k.slice(DIFF_PREFIX.length);
 
 export const baseName = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
 

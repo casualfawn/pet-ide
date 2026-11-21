@@ -31,6 +31,15 @@ monaco.editor.defineTheme('net-navi', {
     'editor.lineHighlightBackground': '#4fc3ff1a',
     'editor.lineHighlightBorder': '#00000000',
     'editorCursor.foreground': '#7fd8ff',
+    // Diff view (VS Code-like green/red, a bit stronger to read over the glass)
+    'diffEditor.insertedLineBackground': '#3fb95030',
+    'diffEditor.insertedTextBackground': '#3fb95070',
+    'diffEditor.removedLineBackground': '#f8514930',
+    'diffEditor.removedTextBackground': '#f8514970',
+    'diffEditorGutter.insertedLineBackground': '#3fb95050',
+    'diffEditorGutter.removedLineBackground': '#f8514950',
+    'diffEditor.diagonalFill': '#4fc3ff20',
+    'diffEditor.border': '#1d3a5f',
   },
 });
 

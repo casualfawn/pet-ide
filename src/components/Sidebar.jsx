@@ -1,5 +1,56 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, isInside, loadLocal, saveLocal } from '../api.js';
+import { api, baseName, isInside, loadLocal, projectColor, saveLocal } from '../api.js';
+import { useGitStatus } from '../useGitStatus.js';
+
+const CODE_LABEL = { M: 'Modified', A: 'Added', D: 'Deleted', R: 'Renamed', C: 'Copied', U: 'Untracked', T: 'Type changed' };
+
+// Collapsible "DIFF" node at the bottom of a project's tree: that project's changed files.
+function DiffSection({ project, status, open, onToggle, onRefresh, onOpenDiff, activePath }) {
+  const files = status.files || [];
+  return (
+    <>
+      <div className="tree-row diff-row" style={{ paddingLeft: 6 }} onClick={onToggle} title={`Changes vs HEAD${status.branch ? ` on ${status.branch}` : ''}`}>
+        <span className="twisty">{open ? '▾' : '▸'}</span>
+        <span className="diff-row-icon">⇄</span>
+        <span className="diff-row-label">DIFF</span>
+        {status.branch && <span className="git-branch">⎇ {status.branch}</span>}
+        {files.length > 0 && <span className="count-badge small">{files.length}</span>}
+        <button
+          className="icon-btn diff-row-refresh"
+          title="Refresh changes"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRefresh();
+          }}
+        >
+          ⟳
+        </button>
+      </div>
+      {open &&
+        (status.error ? (
+          <div className="tree-note error" style={{ paddingLeft: 26 }}>{status.error}</div>
+        ) : files.length === 0 ? (
+          <div className="tree-note" style={{ paddingLeft: 26 }}>No changes.</div>
+        ) : (
+          files.map((f) => {
+            const dir = f.rel.includes('/') ? f.rel.slice(0, f.rel.lastIndexOf('/')) : '';
+            return (
+              <div
+                key={f.rel}
+                className={`git-file ${activePath === 'diff::' + f.path ? 'active' : ''}`}
+                title={`${f.rel}${f.from ? ` (from ${f.from})` : ''} — ${CODE_LABEL[f.code] || f.code}${f.staged ? ' (staged)' : ''}`}
+                onClick={() => onOpenDiff(f, status.root, project, status.branch)}
+              >
+                <span className={`git-name code-${f.code}`}>{baseName(f.rel)}</span>
+                {dir && <span className="git-dir">{dir}</span>}
+                <span className={`git-code code-${f.code}`}>{f.code}</span>
+              </div>
+            );
+          })
+        ))}
+    </>
+  );
+}
 
 function TreeNode({ entry, depth, ctx }) {
   const isDir = entry.type === 'dir';
@@ -32,8 +83,19 @@ function TreeNode({ entry, depth, ctx }) {
   );
 }
 
-export default function Sidebar({ projects, onAddProject, onRemoveProject, onOpenFile, activePath, focusProject, notify }) {
+export default function Sidebar({ projects, onAddProject, onRemoveProject, onOpenFile, onOpenDiff, gitRefreshToken, activePath, focusProject, notify }) {
   const [expanded, setExpanded] = useState(() => new Set(loadLocal('pet.expanded', [])));
+  // DIFF sections start collapsed; remembered per project.
+  const [diffOpen, setDiffOpen] = useState(() => new Set(loadLocal('pet.diffOpen', [])));
+  useEffect(() => saveLocal('pet.diffOpen', [...diffOpen]), [diffOpen]);
+  const [git, refreshGit] = useGitStatus(projects, gitRefreshToken, diffOpen.size > 0);
+  const toggleDiff = (p) =>
+    setDiffOpen((s) => {
+      const n = new Set(s);
+      if (n.has(p)) n.delete(p);
+      else n.add(p);
+      return n;
+    });
   const [children, setChildren] = useState(() => new Map());
   const [errors, setErrors] = useState(() => new Map());
   const [adding, setAdding] = useState(false);
@@ -174,13 +236,28 @@ export default function Sidebar({ projects, onAddProject, onRemoveProject, onOpe
         )}
         {projects.map((p) => {
           const open = expanded.has(p.path);
+          const status = git[p.path];
+          const changeCount = status?.isRepo ? status.files.length : 0;
           return (
-            <div key={p.path} className="project" ref={(el) => projectRefs.current.set(p.path, el)}>
+            <div key={p.path} className="project" ref={(el) => projectRefs.current.set(p.path, el)} style={{ '--repo-color': projectColor(p.path) }}>
               <div className="project-head" onClick={() => toggle(p.path)} title={p.path}>
                 <span className="twisty">{open ? '▾' : '▸'}</span>
+                <span className="repo-dot" />
                 <span className="project-name">{p.name}</span>
+                {changeCount > 0 && (
+                  <span className="count-badge small" title={`${changeCount} changed file${changeCount > 1 ? 's' : ''}`}>
+                    {changeCount}
+                  </span>
+                )}
                 <span className="project-actions" onClick={(e) => e.stopPropagation()}>
-                  <button className="icon-btn" title="Refresh" onClick={() => refreshProject(p.path)}>
+                  <button
+                    className="icon-btn"
+                    title="Refresh"
+                    onClick={() => {
+                      refreshProject(p.path);
+                      refreshGit();
+                    }}
+                  >
                     ⟳
                   </button>
                   <button className="icon-btn" title="Collapse all" onClick={() => collapseProject(p.path)}>
@@ -206,6 +283,17 @@ export default function Sidebar({ projects, onAddProject, onRemoveProject, onOpe
                     <div className="tree-note">loading…</div>
                   ) : (
                     children.get(p.path).map((c) => <TreeNode key={c.path} entry={c} depth={0} ctx={ctx} />)
+                  )}
+                  {status?.isRepo && (
+                    <DiffSection
+                      project={p}
+                      status={status}
+                      open={diffOpen.has(p.path)}
+                      onToggle={() => toggleDiff(p.path)}
+                      onRefresh={refreshGit}
+                      onOpenDiff={onOpenDiff}
+                      activePath={activePath}
+                    />
                   )}
                 </div>
               )}

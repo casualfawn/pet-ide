@@ -6,7 +6,8 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnSync } from 'node:child_process';
+import fsSync from 'node:fs';
+import { spawn, spawnSync, execFile } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import pty from '@lydell/node-pty';
 
@@ -124,6 +125,70 @@ $owner.Dispose()`;
   ps.stdout.on('data', (d) => (out += d));
   ps.on('close', () => res.json({ path: out.trim() || null }));
   ps.on('error', (e) => res.status(500).json({ error: e.message }));
+});
+
+// ---- git ----------------------------------------------------------------------
+const GIT = (() => {
+  const fallback = 'C:\\Program Files\\Git\\cmd\\git.exe';
+  if (process.platform === 'win32' && spawnSync('where', ['git'], { windowsHide: true }).status !== 0 && fsSync.existsSync(fallback)) {
+    return fallback; // server started before git was added to PATH
+  }
+  return 'git';
+})();
+
+const git = (cwd, args) =>
+  new Promise((resolve, reject) => {
+    execFile(GIT, ['-c', 'core.quotepath=false', ...args], { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true, encoding: 'utf8' }, (err, stdout, stderr) => {
+      if (err) {
+        err.message = (stderr || err.message).trim();
+        return reject(err);
+      }
+      resolve(stdout);
+    });
+  });
+
+// Changed files for the repo containing `path`, scoped to that folder.
+app.get('/api/git/status', async (req, res) => {
+  const dir = absPath(req.query.path);
+  let top;
+  try {
+    top = path.resolve((await git(dir, ['rev-parse', '--show-toplevel'])).trim());
+  } catch {
+    return res.json({ isRepo: false });
+  }
+  const scope = path.relative(top, dir) || '.';
+  const out = await git(top, ['status', '--porcelain=v1', '-z', '-b', '-uall', '--', scope]);
+  const parts = out.split('\0');
+  let branch = '';
+  const files = [];
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i];
+    if (!entry) continue;
+    if (entry.startsWith('## ')) {
+      branch = entry.slice(3).split('...')[0].replace(/^No commits yet on /, '');
+      continue;
+    }
+    const x = entry[0];
+    const y = entry[1];
+    const rel = entry.slice(3);
+    let from;
+    if (x === 'R' || x === 'C') from = parts[++i]; // -z: rename source follows
+    const code = x === '?' ? 'U' : y !== ' ' ? y : x;
+    files.push({ rel, from, code, staged: x !== ' ' && x !== '?', path: path.join(top, rel) });
+  }
+  res.json({ isRepo: true, root: top, branch, files });
+});
+
+// Content of a file at HEAD (empty string if it doesn't exist there).
+app.get('/api/git/show', async (req, res) => {
+  const top = absPath(req.query.root);
+  const rel = String(req.query.rel || '').replace(/\\/g, '/');
+  if (!rel || rel.startsWith('-')) return res.status(400).json({ error: 'bad path' });
+  try {
+    res.json({ content: await git(top, ['show', `HEAD:${rel}`]) });
+  } catch {
+    res.json({ content: '' }); // new/untracked file, or no commits yet
+  }
 });
 
 // ---- notifications / build status ------------------------------------------

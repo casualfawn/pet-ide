@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, baseName, isInside, loadLocal, saveLocal } from './api.js';
-import TopBar from './components/TopBar.jsx';
+import { api, assignProjectColors, baseName, diffKey, diffTarget, isDiffKey, isInside, loadLocal, saveLocal } from './api.js';import TopBar from './components/TopBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import EditorArea from './components/EditorArea.jsx';
 import TerminalPanel from './components/TerminalPanel.jsx';
@@ -93,6 +92,31 @@ export default function App() {
     setActivePath(path);
   }, []);
 
+  // Open (or re-open and refresh) a side-by-side diff of a changed file.
+  const [reloadToken, setReloadToken] = useState(0);
+  const [gitTick, setGitTick] = useState(0);
+  const openDiff = useCallback((file, root, project, branch) => {
+    const key = diffKey(file.path);
+    const diff = {
+      root,
+      rel: file.rel,
+      from: file.from,
+      code: file.code,
+      file: file.path,
+      repo: project.name,
+      repoPath: project.path,
+      branch,
+    };
+    const name = baseName(file.rel);
+    setTabs((ts) =>
+      ts.some((t) => t.path === key)
+        ? ts.map((t) => (t.path === key ? { ...t, name, diff } : t))
+        : [...ts, { path: key, name, dirty: false, diff }],
+    );
+    setActivePath(key);
+    setReloadToken((n) => n + 1);
+  }, []);
+
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
 
@@ -119,8 +143,12 @@ export default function App() {
   }, []);
 
   // Terminal opens in the project that contains the active file, else the first project.
+  // Distinct colour per workspace project (used by sidebar, working tree, diff tabs).
+  assignProjectColors(projects.map((p) => p.path));
+
+  const activeFile = isDiffKey(activePath) ? diffTarget(activePath) : activePath;
   const terminalCwd =
-    (activePath && projects.find((p) => isInside(activePath, p.path))?.path) || projects[0]?.path || home;
+    (activeFile && projects.find((p) => isInside(activeFile, p.path))?.path) || projects[0]?.path || home;
 
   // ---- sidebar resize ---------------------------------------------------
   const startSidebarDrag = (e) => {
@@ -152,6 +180,8 @@ export default function App() {
         <div className="sidebar" style={{ width: sidebarWidth }}>
           {workspaceLoaded && (
             <Sidebar
+              onOpenDiff={openDiff}
+              gitRefreshToken={gitTick}
               projects={projects}
               onAddProject={addProject}
               onRemoveProject={removeProject}
@@ -167,9 +197,11 @@ export default function App() {
           <EditorArea
             tabs={tabs}
             activePath={activePath}
+            reloadToken={reloadToken}
             onActivate={setActivePath}
             onClose={closeTab}
             onDirty={setDirty}
+            onSaved={() => setGitTick((n) => n + 1)}
             notify={notify}
           />
           <TerminalPanel open={termOpen} setOpen={setTermOpen} cwd={terminalCwd} />

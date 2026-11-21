@@ -1,15 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import monaco from '../monaco.js';
-import { api } from '../api.js';
+import { api, isDiffKey, projectColor } from '../api.js';
+
+const FONT = "'Cascadia Code', 'Cascadia Mono', Consolas, 'Courier New', monospace";
+const DIFF_FONT_SIZE = 11; // smaller than the editor's 14 so more of each side fits
+let diffSeq = 0;
 
 // One Monaco editor instance; one model per open file (keeps undo history per tab).
-export default function EditorArea({ tabs, activePath, onActivate, onClose, onDirty, notify }) {
+// Diff tabs ("diff::<path>") use a separate Monaco diff editor: HEAD on the left, working tree on the right.
+export default function EditorArea({ tabs, activePath, reloadToken, onActivate, onClose, onDirty, onSaved, notify }) {
   const hostRef = useRef(null);
   const editorRef = useRef(null);
+  const diffHostRef = useRef(null);
+  const diffEditorRef = useRef(null);
+  // The diff editor lives in a plain DOM node (not React-managed) so it can be moved between
+  // the editor area and the full-screen overlay without being recreated.
+  const diffNodeRef = useRef(null);
+  const overlaySlotRef = useRef(null);
+  const [diffExpanded, setDiffExpanded] = useState(false);
   const files = useRef(new Map()); // path -> { model, savedVersion, viewState }
+  const diffs = useRef(new Map()); // diff key -> { original, modified }
   const shownPath = useRef(null);
   const props = useRef({});
-  props.current = { onDirty, notify, activePath };
+  props.current = { onDirty, onSaved, notify, activePath, tabs };
   const [placeholder, setPlaceholder] = useState(null); // message shown instead of the editor
 
   useEffect(() => {
@@ -17,7 +31,7 @@ export default function EditorArea({ tabs, activePath, onActivate, onClose, onDi
       model: null,
       theme: 'net-navi',
       automaticLayout: true,
-      fontFamily: "'Cascadia Code', 'Cascadia Mono', Consolas, 'Courier New', monospace",
+      fontFamily: FONT,
       fontSize: 14,
       lineNumbers: 'on',
       minimap: { enabled: true },
@@ -39,6 +53,7 @@ export default function EditorArea({ tabs, activePath, onActivate, onClose, onDi
         await api.write(path, f.model.getValue());
         f.savedVersion = version;
         props.current.onDirty(path, f.model.getAlternativeVersionId() !== f.savedVersion);
+        props.current.onSaved?.(path);
       } catch (e) {
         props.current.notify('error', 'Save failed', `${path}\n${e.message}`);
       }
@@ -57,11 +72,47 @@ export default function EditorArea({ tabs, activePath, onActivate, onClose, onDi
 
     return () => {
       window.removeEventListener('keydown', onKey, true);
+      // Clear refs too: on hot reload this component remounts and must not reuse disposed editors.
       editor.dispose();
+      editorRef.current = null;
+      diffEditorRef.current?.dispose();
+      diffEditorRef.current = null;
+      diffNodeRef.current?.remove();
+      diffNodeRef.current = null;
+      shownPath.current = null;
       for (const f of files.current.values()) f.model.dispose();
+      for (const d of diffs.current.values()) {
+        d.original.dispose();
+        d.modified.dispose();
+      }
       files.current.clear();
+      diffs.current.clear();
     };
   }, []);
+
+  const ensureDiffEditor = () => {
+    if (!diffEditorRef.current) {
+      const node = document.createElement('div');
+      node.className = 'diff-node';
+      diffHostRef.current.appendChild(node);
+      diffNodeRef.current = node;
+      diffEditorRef.current = monaco.editor.createDiffEditor(node, {
+        theme: 'net-navi',
+        automaticLayout: true,
+        fontFamily: FONT,
+        fontSize: DIFF_FONT_SIZE,
+        readOnly: true,
+        originalEditable: false,
+        renderSideBySide: true,
+        useInlineViewWhenSpaceIsLimited: false, // always side by side, even in the narrower window
+        renderOverviewRuler: false,
+        minimap: { enabled: false },
+        scrollBeyondLastLine: false,
+        scrollbar: { horizontal: 'hidden', horizontalScrollbarSize: 0 },
+      });
+    }
+    return diffEditorRef.current;
+  };
 
   // Switch the visible model when the active tab changes (loading the file on first open).
   useEffect(() => {
@@ -78,6 +129,50 @@ export default function EditorArea({ tabs, activePath, onActivate, onClose, onDi
       return;
     }
 
+    // ---- diff tab -------------------------------------------------------
+    if (isDiffKey(activePath)) {
+      shownPath.current = null;
+      editor.setModel(null);
+      const tab = props.current.tabs.find((t) => t.path === activePath);
+      if (!tab?.diff) {
+        setPlaceholder('Diff details missing — reopen it from the Working Tree panel.');
+        return;
+      }
+      if (!diffs.current.has(activePath)) setPlaceholder('Loading diff…');
+      const key = activePath;
+      const { root, rel, from, code, file } = tab.diff;
+      Promise.all([api.gitShow(root, from || rel), code === 'D' ? Promise.resolve({ content: '' }) : api.read(file)])
+        .then(([orig, mod]) => {
+          if (cancelled) return;
+          if (mod.binary || mod.tooLarge) {
+            setPlaceholder('Binary or very large file — diff not shown.');
+            return;
+          }
+          const de = ensureDiffEditor();
+          let d = diffs.current.get(key);
+          if (!d) {
+            const p = '/' + rel.replace(/\\/g, '/');
+            const n = String(++diffSeq);
+            d = {
+              original: monaco.editor.createModel(orig.content, undefined, monaco.Uri.from({ scheme: 'git-head', path: p, query: n })),
+              modified: monaco.editor.createModel(mod.content, undefined, monaco.Uri.from({ scheme: 'git-work', path: p, query: n })),
+            };
+            diffs.current.set(key, d);
+          } else {
+            if (d.original.getValue() !== orig.content) d.original.setValue(orig.content);
+            if (d.modified.getValue() !== mod.content) d.modified.setValue(mod.content);
+          }
+          const cur = de.getModel();
+          if (cur?.modified !== d.modified) de.setModel({ original: d.original, modified: d.modified });
+          setPlaceholder(null);
+        })
+        .catch((e) => !cancelled && setPlaceholder(`Could not load diff: ${e.message}`));
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // ---- regular file tab ------------------------------------------------
     const show = (f) => {
       shownPath.current = activePath;
       editor.setModel(f.model);
@@ -117,7 +212,27 @@ export default function EditorArea({ tabs, activePath, onActivate, onClose, onDi
     return () => {
       cancelled = true;
     };
-  }, [activePath]);
+  }, [activePath, reloadToken]);
+
+  // ---- expanded diff overlay -------------------------------------------------
+  // Move the diff editor's node into the overlay (or back) whenever the mode changes.
+  useEffect(() => {
+    const node = diffNodeRef.current;
+    const target = diffExpanded ? overlaySlotRef.current : diffHostRef.current;
+    if (node && target && node.parentElement !== target) target.appendChild(node);
+    diffEditorRef.current?.layout();
+  }, [diffExpanded]);
+
+  // Leaving the diff tab always returns to normal size.
+  useEffect(() => setDiffExpanded(false), [activePath]);
+
+  // Esc also collapses.
+  useEffect(() => {
+    if (!diffExpanded) return;
+    const onKey = (e) => e.key === 'Escape' && setDiffExpanded(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [diffExpanded]);
 
   // Dispose models for tabs that were closed.
   useEffect(() => {
@@ -129,7 +244,18 @@ export default function EditorArea({ tabs, activePath, onActivate, onClose, onDi
         files.current.delete(path);
       }
     }
+    for (const [key, d] of diffs.current) {
+      if (!open.has(key)) {
+        if (diffEditorRef.current?.getModel()?.modified === d.modified) diffEditorRef.current.setModel(null);
+        d.original.dispose();
+        d.modified.dispose();
+        diffs.current.delete(key);
+      }
+    }
   }, [tabs]);
+
+  const showingDiff = isDiffKey(activePath);
+  const activeTab = tabs.find((t) => t.path === activePath);
 
   return (
     <div className="editor-area">
@@ -137,8 +263,9 @@ export default function EditorArea({ tabs, activePath, onActivate, onClose, onDi
         {tabs.map((t) => (
           <div
             key={t.path}
-            className={`tab ${t.path === activePath ? 'active' : ''} ${t.dirty ? 'dirty' : ''}`}
-            title={t.path}
+            className={`tab ${t.path === activePath ? 'active' : ''} ${t.dirty ? 'dirty' : ''} ${t.diff ? 'diff-tab' : ''}`}
+            title={t.diff ? `${t.diff.repo ? `[${t.diff.repo}] ` : ''}${t.diff.file}\nHEAD ↔ Working Tree` : t.path}
+            style={t.diff?.repoPath ? { '--repo-color': projectColor(t.diff.repoPath) } : undefined}
             onClick={() => onActivate(t.path)}
             onMouseDown={(e) => {
               if (e.button === 1) {
@@ -147,7 +274,9 @@ export default function EditorArea({ tabs, activePath, onActivate, onClose, onDi
               }
             }}
           >
+            {t.diff && <span className="tab-diff-icon">⇄</span>}
             <span className="tab-name">{t.name}</span>
+            {t.diff?.repo && <span className="repo-chip">{t.diff.repo}</span>}
             <button
               className="tab-close"
               onClick={(e) => {
@@ -163,7 +292,35 @@ export default function EditorArea({ tabs, activePath, onActivate, onClose, onDi
         ))}
       </div>
       <div className="editor-host-wrap">
-        <div ref={hostRef} className="editor-host" style={{ visibility: activePath && !placeholder ? 'visible' : 'hidden' }} />
+        <div ref={hostRef} className="editor-host" style={{ visibility: activePath && !showingDiff && !placeholder ? 'visible' : 'hidden' }} />
+        <div ref={diffHostRef} className="editor-host diff-host" style={{ visibility: showingDiff && !placeholder ? 'visible' : 'hidden' }} />
+        {showingDiff && !placeholder && !diffExpanded && (
+          <button className="diff-expand-btn" title="Expand diff (click outside or Esc to close)" onClick={() => setDiffExpanded(true)}>
+            ⤢
+          </button>
+        )}
+        {diffExpanded &&
+          createPortal(
+            <div className="diff-overlay" onMouseDown={(e) => e.target === e.currentTarget && setDiffExpanded(false)}>
+              <div
+                className="diff-overlay-frame"
+                style={activeTab?.diff?.repoPath ? { '--repo-color': projectColor(activeTab.diff.repoPath) } : undefined}
+              >
+                <div className="diff-overlay-head">
+                  <span className="tab-diff-icon">⇄</span>
+                  {activeTab?.diff?.repo && <span className="repo-chip">{activeTab.diff.repo}</span>}
+                  {activeTab?.diff?.branch && <span className="git-branch-inline">⎇ {activeTab.diff.branch}</span>}
+                  <span className="diff-overlay-title">{activeTab?.diff?.rel || activeTab?.name}</span>
+                  <span className="diff-overlay-sides">HEAD ↔ Working Tree</span>
+                  <button className="icon-btn" title="Back to normal size (Esc)" onClick={() => setDiffExpanded(false)}>
+                    ⤡
+                  </button>
+                </div>
+                <div className="diff-overlay-slot" ref={overlaySlotRef} />
+              </div>
+            </div>,
+            document.body,
+          )}
         {!activePath && (
           <div className="editor-empty">
             <div className="editor-empty-title">PET IDE</div>

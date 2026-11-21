@@ -18,7 +18,8 @@
   --glass-chrome: rgba(6, 16, 32, 0.85);   /* tab strip */
   --glass-side: rgba(6, 16, 32, 0.8);      /* sidebar */
   --glass-editor: rgba(4, 10, 22, 0.75);   /* code area */
-  --glass-blur: 0px;                       /* backdrop blur behind the window (off) */
+  --glass-diff: rgba(6, 13, 26, 0.95);     /* diff view backdrop (on top of --glass-editor) */
+  --glass-blur: 0px;                      /* backdrop blur behind the window (off) */
   --term-bg: rgba(4, 12, 26, 0.6);         /* terminal: deep navy tint, some see-through */
   --term-blur: 10px;                 /* blurs code behind the terminal so text stays readable */
 
@@ -182,13 +183,13 @@ button:disabled { opacity: 0.6; cursor: default; }
 
 /* ---- body layout ---------------------------------------------------- */
 .body { flex: 1; display: flex; min-height: 0; }
-.sidebar { flex: none; background: var(--glass-side); min-width: 0; }
+.sidebar { flex: none; background: var(--glass-side); min-width: 0; display: flex; flex-direction: column; }
 .resizer-x { width: 4px; flex: none; cursor: col-resize; background: rgba(29, 58, 95, 0.7); }
 .resizer-x:hover { background: var(--accent-2); }
 .main { flex: 1; position: relative; min-width: 0; display: flex; flex-direction: column; }
 
 /* ---- sidebar ---------------------------------------------------------- */
-.sidebar-inner { height: 100%; display: flex; flex-direction: column; }
+.sidebar-inner { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sidebar-head {
   display: flex; justify-content: space-between; align-items: center;
   padding: 8px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; color: var(--muted);
@@ -204,7 +205,11 @@ button:disabled { opacity: 0.6; cursor: default; }
 .hint { margin-top: 6px; color: var(--muted); font-size: 12px; }
 .hint.error, .tree-note.error { color: var(--red); }
 
-.tree { flex: 1; overflow: auto; padding-bottom: 20px; }
+.tree {
+  flex: 1; overflow: auto; padding-bottom: 20px;
+  scrollbar-width: none; /* hidden scrollbar; wheel/trackpad scrolling still works */
+}
+.tree::-webkit-scrollbar { display: none; }
 .empty-workspace { padding: 16px 12px; color: var(--muted); }
 .project-head {
   display: flex; align-items: center; gap: 4px;
@@ -231,6 +236,61 @@ button:disabled { opacity: 0.6; cursor: default; }
 .node-icon.dir-open { background: #4fc3ff; }
 .node-icon.file { width: 10px; height: 13px; margin: 0 2px; border: 1px solid var(--muted); border-radius: 1px; }
 .tree-note { height: 22px; line-height: 22px; color: var(--muted); font-style: italic; }
+.tree-note.pad { padding-left: 22px; }
+
+/* ---- git: per-project DIFF node + colour identity ---------------------- */
+
+/* Per-project colour identity (set via --repo-color on the element). */
+.repo-dot {
+  flex: none; width: 8px; height: 8px; border-radius: 2px;
+  background: var(--repo-color, var(--accent));
+  box-shadow: 0 0 4px var(--repo-color, var(--accent));
+}
+.repo-chip {
+  flex: none; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.5px; line-height: 15px;
+  padding: 0 5px; border-radius: 3px;
+  color: var(--repo-color, var(--accent));
+  border: 1px solid var(--repo-color, var(--accent));
+  background: rgba(0, 0, 0, 0.35);
+}
+.tab.diff-tab { box-shadow: inset 0 -2px 0 var(--repo-color, transparent); }
+.tab.diff-tab.active { border-top-color: var(--repo-color, var(--accent)); }
+.project .project-head { box-shadow: inset 3px 0 0 var(--repo-color, transparent); }
+.git-branch-inline { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.diff-overlay-frame { border-color: var(--repo-color, rgba(79, 195, 255, 0.55)) !important; }
+.count-badge {
+  background: var(--accent-2); color: #fff; border-radius: 9px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0; padding: 0 6px; min-width: 18px; text-align: center;
+}
+.count-badge.small { font-size: 9px; min-width: 16px; padding: 0 5px; }
+.project-head .count-badge { background: var(--repo-color, var(--accent-2)); color: #061020; }
+.git-branch { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* The DIFF row at the bottom of each project's tree */
+.diff-row { margin-top: 2px; border-top: 1px dashed rgba(79, 195, 255, 0.18); }
+.diff-row-icon { color: var(--repo-color, var(--accent)); font-size: 12px; width: 14px; text-align: center; flex: none; }
+.diff-row-label { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; color: var(--repo-color, var(--accent)); flex: none; }
+.diff-row .count-badge { margin-left: auto; }
+.diff-row-refresh { visibility: hidden; font-size: 12px; flex: none; }
+.diff-row .git-branch { flex: 1; }
+.diff-row:hover .diff-row-refresh { visibility: visible; }
+.git-file {
+  display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px 0 28px;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--repo-color, transparent) 45%, transparent);
+  cursor: pointer; user-select: none; white-space: nowrap;
+}
+.git-file:hover { background: rgba(79, 195, 255, 0.08); }
+.git-file.active { background: rgba(79, 195, 255, 0.18); }
+.git-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.git-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.git-code { flex: none; margin-left: auto; width: 12px; text-align: center; font-weight: 700; font-size: 12px; }
+/* VS Code-style status colours */
+.code-M { color: #e2c08d; }
+.code-A, .code-U { color: #73c991; }
+.code-D { color: #f0716b; }
+.git-name.code-D { text-decoration: line-through; }
+.code-R, .code-C, .code-T { color: #6fb3ff; }
 
 /* ---- editor ----------------------------------------------------------- */
 .editor-area {
@@ -249,6 +309,7 @@ button:disabled { opacity: 0.6; cursor: default; }
   color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap;
 }
 .tab.active { background: var(--glass-editor); color: var(--text); border-top-color: var(--accent); }
+.tab-diff-icon { color: var(--accent); font-size: 12px; }
 .tab-close { background: none; border: none; padding: 0; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 11px; }
 .tab-close:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
 .tab-close .dot { display: none; }
@@ -261,6 +322,37 @@ button:disabled { opacity: 0.6; cursor: default; }
 
 .editor-host-wrap { flex: 1; position: relative; min-height: 0; background: var(--glass-editor); }
 .editor-host { position: absolute; inset: 0; }
+/* Diff view only: near-solid so the green/red highlights are easy to read. */
+.diff-host { background: var(--glass-diff); }
+.diff-node { position: absolute; inset: 0; }
+.diff-expand-btn {
+  position: absolute; top: 6px; right: 22px; z-index: 5;
+  padding: 1px 7px; font-size: 15px; line-height: 1.3;
+  background: rgba(16, 34, 59, 0.9); color: var(--accent); border-color: var(--accent-2);
+}
+.diff-expand-btn:hover:not(:disabled) { background: rgba(31, 75, 122, 0.95); }
+
+/* Expanded diff: full-viewport overlay attached to <body> (outside the IDE window). */
+.diff-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; padding: 3vh 3vw;
+  background: rgba(0, 0, 0, 0.55);
+}
+.diff-overlay-frame {
+  flex: 1; display: flex; flex-direction: column; min-width: 0;
+  background: var(--glass-diff);
+  border: 1px solid rgba(79, 195, 255, 0.55); border-radius: 8px; overflow: hidden;
+  box-shadow: 0 0 24px rgba(79, 195, 255, 0.25), 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+.diff-overlay-head {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  height: 32px; padding: 0 8px 0 12px;
+  background: rgba(12, 26, 46, 0.9); border-bottom: 1px solid var(--border);
+}
+.diff-overlay-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-overlay-sides { flex: 1; color: var(--muted); font-size: 12px; }
+.diff-overlay-head .icon-btn { font-size: 16px; }
+.diff-overlay-slot { flex: 1; position: relative; min-height: 0; }
 .editor-empty {
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
