@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import monaco from '../monaco.js';
-import { api, isDiffKey, loadLocal, projectColor, saveLocal } from '../api.js';
+import { api, appName, isAppKey, isDiffKey, loadLocal, projectColor, saveLocal } from '../api.js';
+import TeamsView from './TeamsView.jsx';
+
+const APP_LABELS = { teams: 'Teams', outlook: 'Outlook', gmail: 'Gmail', calendar: 'Calendar' };
 
 const FONT = "'Cascadia Code', 'Cascadia Mono', Consolas, 'Courier New', monospace";
-const DIFF_FONT_SIZE = 11; // smaller than the editor's 14 so more of each side fits
+const EDITOR_FONT_SIZE = 11; // zoomed-out like the diff view
+const DIFF_FONT_SIZE = 11; // diff view (side by side, so small helps most here)
 let diffSeq = 0;
 
 // One Monaco editor instance; one model per open file (keeps undo history per tab).
 // Diff tabs ("diff::<path>") use a separate Monaco diff editor: HEAD on the left, working tree on the right.
-export default function EditorArea({ tabs, activePath, reloadToken, onActivate, onClose, onDirty, onSaved, notify }) {
+export default function EditorArea({ tabs, activePath, reloadToken, onActivate, onClose, onDirty, onSaved, notify, commandsRef }) {
   const hostRef = useRef(null);
   const editorRef = useRef(null);
   const diffHostRef = useRef(null);
@@ -29,13 +33,41 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
   props.current = { onDirty, onSaved, notify, activePath, tabs };
   const [placeholder, setPlaceholder] = useState(null); // message shown instead of the editor
 
+  // Editor zoom (font size), shared by the code editor and the diff view.
+  const [fontSize, setFontSize] = useState(() => loadLocal('pet.editorFontSize', EDITOR_FONT_SIZE));
+  useEffect(() => {
+    saveLocal('pet.editorFontSize', fontSize);
+    editorRef.current?.updateOptions({ fontSize });
+    diffEditorRef.current?.updateOptions({ fontSize });
+  }, [fontSize]);
+
+  // Save one open file (by path). Used by Ctrl+S, Save and Save All.
+  const saveFile = async (path) => {
+    const f = path && files.current.get(path);
+    if (!f) return false;
+    const version = f.model.getAlternativeVersionId();
+    if (version === f.savedVersion) return true;
+    try {
+      await api.write(path, f.model.getValue());
+      f.savedVersion = version;
+      props.current.onDirty(path, f.model.getAlternativeVersionId() !== f.savedVersion);
+      props.current.onSaved?.(path);
+      return true;
+    } catch (e) {
+      props.current.notify('error', 'Save failed', `${path}\n${e.message}`);
+      return false;
+    }
+  };
+  const saveFileRef = useRef(saveFile);
+  saveFileRef.current = saveFile;
+
   useEffect(() => {
     const editor = monaco.editor.create(hostRef.current, {
       model: null,
       theme: 'net-navi',
       automaticLayout: true,
       fontFamily: FONT,
-      fontSize: 14,
+      fontSize: loadLocal('pet.editorFontSize', EDITOR_FONT_SIZE),
       lineNumbers: 'on',
       minimap: { enabled: true },
       scrollBeyondLastLine: true,
@@ -47,28 +79,14 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
     });
     editorRef.current = editor;
 
-    const save = async () => {
-      const path = shownPath.current;
-      const f = path && files.current.get(path);
-      if (!f) return;
-      const version = f.model.getAlternativeVersionId();
-      try {
-        await api.write(path, f.model.getValue());
-        f.savedVersion = version;
-        props.current.onDirty(path, f.model.getAlternativeVersionId() !== f.savedVersion);
-        props.current.onSaved?.(path);
-      } catch (e) {
-        props.current.notify('error', 'Save failed', `${path}\n${e.message}`);
-      }
-    };
-
-    // Capture Ctrl/Cmd+S everywhere except inside the terminal.
+    // Ctrl/Cmd+S save, Ctrl/Cmd+Shift+S save all — everywhere except inside the terminal.
     const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
         if (e.target instanceof Element && e.target.closest('.terminal-panel')) return;
         e.preventDefault();
         e.stopPropagation();
-        save();
+        if (e.shiftKey) for (const p of files.current.keys()) saveFileRef.current(p);
+        else saveFileRef.current(shownPath.current);
       }
     };
     window.addEventListener('keydown', onKey, true);
@@ -103,7 +121,7 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
         theme: 'net-navi',
         automaticLayout: true,
         fontFamily: FONT,
-        fontSize: DIFF_FONT_SIZE,
+        fontSize: loadLocal('pet.editorFontSize', DIFF_FONT_SIZE),
         readOnly: true,
         originalEditable: false,
         renderSideBySide: true,
@@ -126,6 +144,14 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
     if (prev) prev.viewState = editor.saveViewState();
 
     if (!activePath) {
+      shownPath.current = null;
+      editor.setModel(null);
+      setPlaceholder(null);
+      return;
+    }
+
+    // ---- app tab (Teams, ...) — rendered by React, not Monaco ---------------
+    if (isAppKey(activePath)) {
       shownPath.current = null;
       editor.setModel(null);
       setPlaceholder(null);
@@ -226,6 +252,12 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
     diffEditorRef.current?.layout();
   }, [diffExpanded]);
 
+  // Keep the active tab visible in the tab strip (e.g. when switching with Alt+A / Alt+D).
+  const tabsStripRef = useRef(null);
+  useEffect(() => {
+    tabsStripRef.current?.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activePath]);
+
   // Leaving the diff tab always returns to normal size.
   useEffect(() => setDiffExpanded(false), [activePath]);
 
@@ -258,11 +290,50 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
   }, [tabs]);
 
   const showingDiff = isDiffKey(activePath);
+  const showingApp = isAppKey(activePath);
+  const mainVisible = !!activePath && !showingDiff && !showingApp && !placeholder;
+  const diffVisible = showingDiff && !placeholder;
+
+  // Commands for the menu bar (App calls these through commandsRef).
+  if (commandsRef) {
+    commandsRef.current = {
+      canEdit: mainVisible,
+      save: () => saveFileRef.current(shownPath.current),
+      saveAll: () => Promise.all([...files.current.keys()].map((p) => saveFileRef.current(p))),
+      // Run a Monaco action (find, format, gotoLine, ...) or a core command (undo/redo) in the code editor.
+      editorAction: (id) => {
+        const ed = editorRef.current;
+        if (!mainVisible || !ed) return;
+        ed.focus();
+        const action = ed.getAction(id);
+        if (action) action.run();
+        else ed.trigger('menu', id, null);
+      },
+      fontSize,
+      zoom: (d) => setFontSize((s) => Math.max(8, Math.min(24, s + d))),
+      zoomReset: () => setFontSize(EDITOR_FONT_SIZE),
+      focusMode,
+      toggleFocus: () => setFocusMode((f) => !f),
+    };
+  }
+
+  // When an editor becomes visible again, re-measure it (it had no size while hidden) and focus it.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      if (mainVisible && editorRef.current) {
+        editorRef.current.layout();
+        editorRef.current.focus();
+      } else if (diffVisible && diffEditorRef.current) {
+        diffEditorRef.current.layout();
+      }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [mainVisible, diffVisible, activePath]);
   const activeTab = tabs.find((t) => t.path === activePath);
 
   return (
     <div className="editor-area">
-      <div className="tabs" onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
+      <div className="tabs" ref={tabsStripRef} onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
         {tabs.map((t) => (
           <div
             key={t.path}
@@ -278,6 +349,7 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
             }}
           >
             {t.diff && <span className="tab-diff-icon">⇄</span>}
+            {t.app && <span className="tab-diff-icon">{t.app === 'teams' ? '◈' : '▣'}</span>}
             <span className="tab-name">{t.name}</span>
             {t.diff?.repo && <span className="repo-chip">{t.diff.repo}</span>}
             <button
@@ -295,9 +367,23 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
         ))}
       </div>
       <div className="editor-host-wrap">
-        <div ref={hostRef} className={`editor-host ${focusMode ? 'focused' : ''}`} style={{ visibility: activePath && !showingDiff && !placeholder ? 'visible' : 'hidden' }} />
-        <div ref={diffHostRef} className="editor-host diff-host" style={{ visibility: showingDiff && !placeholder ? 'visible' : 'hidden' }} />
-        {activePath && !showingDiff && !placeholder && (
+        {/* display:none (not visibility:hidden) — Monaco sets inline visibility:visible on inner
+            elements, which would make a "hidden" editor still paint on top and swallow clicks. */}
+        <div ref={hostRef} className={`editor-host ${focusMode ? 'focused' : ''}`} style={{ display: mainVisible ? 'block' : 'none' }} />
+        {showingApp && (
+          <div className="app-host">
+            {appName(activePath) === 'teams' ? (
+              <TeamsView />
+            ) : (
+              <div className="editor-empty">
+                <div className="editor-empty-title">{(APP_LABELS[appName(activePath)] || appName(activePath)).toUpperCase()}</div>
+                <div>Coming soon — placeholder for now.</div>
+              </div>
+            )}
+          </div>
+        )}
+        <div ref={diffHostRef} className="editor-host diff-host" style={{ display: diffVisible ? 'block' : 'none' }} />
+        {activePath && !showingDiff && !showingApp && !placeholder && (
           <button
             className={`focus-btn ${focusMode ? 'on' : ''}`}
             title={focusMode ? 'Focus mode on — click for see-through editor' : 'Focus mode: solid editor background'}
@@ -335,7 +421,8 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
           <div className="editor-empty">
             <div className="editor-empty-title">PET IDE</div>
             <div>Open a file from the workspace to start editing.</div>
-            <div className="keys">Ctrl+S save · Ctrl+` toggle terminal · Middle-click tab to close</div>
+            <div className="keys">Ctrl+S save · Ctrl+` terminal · Alt+A / Alt+D switch tabs · Alt+W close tab</div>
+            <div className="keys">Alt+1 Teams · Alt+2 Calendar · Alt+3 Outlook · Alt+Q / Alt+E switch project</div>
           </div>
         )}
         {activePath && placeholder && <div className="editor-empty">{placeholder}</div>}

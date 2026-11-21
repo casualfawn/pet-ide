@@ -18,6 +18,7 @@ export const api = {
   list: (p) => fetch(`/api/fs/list?path=${q(p)}`).then(json),
   read: (p) => fetch(`/api/fs/read?path=${q(p)}`).then(json),
   write: (p, content) => post('/api/fs/write', { path: p, content }),
+  create: (p, type) => post('/api/fs/create', { path: p, type }),
   getWorkspace: () => fetch('/api/workspace').then(json),
   saveWorkspace: (ws) => post('/api/workspace', ws, 'PUT'),
   pickFolder: () => post('/api/pick-folder', {}),
@@ -52,6 +53,12 @@ export const assignProjectColors = (paths) => {
 };
 
 export const projectColor = (p) => assigned.get(normKey(p)) || PROJECT_COLORS[hashIndex(normKey(p))];
+
+// App tabs (Teams, Outlook, ...) are keyed "app::<name>".
+export const APP_PREFIX = 'app::';
+export const isAppKey = (k) => typeof k === 'string' && k.startsWith(APP_PREFIX);
+export const appKey = (name) => APP_PREFIX + name;
+export const appName = (k) => k.slice(APP_PREFIX.length);
 
 // Diff tabs are keyed "diff::<abs path>" so they can sit beside normal file tabs.
 export const DIFF_PREFIX = 'diff::';

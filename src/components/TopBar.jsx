@@ -9,6 +9,41 @@ const STATUS_IMAGES = {
   warning: null,
 };
 
+// Pixel-art signal bars: quarter-circle rings rasterised onto a small grid (origin = bottom-left,
+// i.e. the PET's antenna). Each ring is 2 cells thick for a chunky, video-game look.
+const SIGNAL_GRID = 14;
+const SIGNAL_RINGS = [
+  [3.2, 5.2], // inner bar
+  [6.8, 8.8], // middle bar
+  [10.4, 12.4], // outer bar
+];
+const SIGNAL_CELLS = SIGNAL_RINGS.map(([r0, r1]) => {
+  const cells = [];
+  for (let x = 0; x < SIGNAL_GRID; x++) {
+    for (let y = 0; y < SIGNAL_GRID; y++) {
+      const d = Math.hypot(x + 0.5, y + 0.5);
+      if (d >= r0 && d < r1) cells.push([x, SIGNAL_GRID - 1 - y]);
+    }
+  }
+  return cells;
+});
+
+function PixelSignal() {
+  return (
+    <svg className="pet-signal" viewBox={`0 0 ${SIGNAL_GRID} ${SIGNAL_GRID}`} shapeRendering="crispEdges" aria-hidden="true">
+      {/* antenna tip */}
+      <rect className="sig-dot" x={0} y={SIGNAL_GRID - 2} width={2} height={2} />
+      {SIGNAL_CELLS.map((cells, i) => (
+        <g key={i} className={`sig-bar sig-bar-${i + 1}`}>
+          {cells.map(([x, y]) => (
+            <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} />
+          ))}
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 const timeAgo = (t) => {
   const s = Math.floor((Date.now() - t) / 1000);
   if (s < 60) return `${s}s ago`;
@@ -16,7 +51,7 @@ const timeAgo = (t) => {
   return new Date(t).toLocaleTimeString();
 };
 
-export default function TopBar({ status, notifications, setNotifications, projects, onProjectClick }) {
+export default function TopBar({ status, notifications, setNotifications, projects, onProjectClick, petAlerts = 0, onAckAlerts, onNotificationClick }) {
   const [petOpen, setPetOpen] = useState(false);
   const panelRef = useRef(null);
   const unread = notifications.filter((n) => !n.read).length;
@@ -30,9 +65,13 @@ export default function TopBar({ status, notifications, setNotifications, projec
   }, [petOpen]);
 
   const togglePet = () => {
-    if (!petOpen) setNotifications((ns) => ns.map((n) => ({ ...n, read: true })));
+    if (!petOpen) {
+      setNotifications((ns) => ns.map((n) => ({ ...n, read: true })));
+      onAckAlerts?.(); // opening the log stops the signal animation
+    }
     setPetOpen((o) => !o);
   };
+  const signal = petAlerts > 0;
 
   return (
     <header className="topbar">
@@ -41,13 +80,19 @@ export default function TopBar({ status, notifications, setNotifications, projec
       </div>
 
       <div className="pet-wrap" ref={panelRef}>
-        <button className={`pet-btn ${unread ? 'has-unread' : ''}`} onClick={togglePet} title="PET notifications">
+        <button
+          className={`pet-btn ${unread ? 'has-unread' : ''} ${signal ? 'signal' : ''}`}
+          onClick={togglePet}
+          title={signal ? `${petAlerts} incoming alert${petAlerts > 1 ? 's' : ''} — click to view` : 'PET notifications'}
+        >
+          {/* Incoming-signal waves (orange), shown while there are unacknowledged alerts. */}
+          {signal && <PixelSignal />}
           <span className="pet-icon-stack">
             <img className="pet-icon" src="/status/pet_icon.png" alt="PET" draggable="false" />
             {/* Same sprite with only the screen lit green; fades in on hover. */}
             <img className="pet-icon pet-icon-lit" src="/status/pet_icon_lit.png" alt="" aria-hidden="true" draggable="false" />
           </span>
-          {unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}
+          {unread > 0 && <span className={`badge ${signal ? 'alert' : ''}`}>{unread > 99 ? '99+' : unread}</span>}
         </button>
         {petOpen && (
           <div className="pet-panel">
@@ -62,7 +107,16 @@ export default function TopBar({ status, notifications, setNotifications, projec
             ) : (
               <ul className="pet-list">
                 {notifications.map((n) => (
-                  <li key={n.id} className={`pet-item lvl-${n.level}`}>
+                  <li
+                    key={n.id}
+                    className={`pet-item lvl-${n.level} ${n.action ? 'clickable' : ''}`}
+                    onClick={() => {
+                      if (!n.action) return;
+                      onNotificationClick?.(n);
+                      setPetOpen(false);
+                    }}
+                    title={n.action ? 'Open conversation' : undefined}
+                  >
                     <div className="pet-item-title">{n.title}</div>
                     {n.message && <div className="pet-item-msg">{n.message}</div>}
                     <div className="pet-item-time">{timeAgo(n.time)}</div>

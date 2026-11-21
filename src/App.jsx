@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, assignProjectColors, baseName, diffKey, diffTarget, isDiffKey, isInside, loadLocal, saveLocal } from './api.js';import TopBar from './components/TopBar.jsx';
+import { api, appKey, assignProjectColors, baseName, diffKey, diffTarget, isAppKey, isDiffKey, isInside, loadLocal, projectColor, saveLocal } from './api.js';
+import MenuBar from './components/MenuBar.jsx';
+import { AboutModal, PromptModal, ShortcutsModal } from './components/Modals.jsx';
+import { teams } from './teams/provider.js';
+import TopBar from './components/TopBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import EditorArea from './components/EditorArea.jsx';
 import TerminalPanel from './components/TerminalPanel.jsx';
@@ -19,9 +23,13 @@ export default function App() {
   const [home, setHome] = useState('');
 
   // ---- notifications ----------------------------------------------------
-  const notify = useCallback((level, title, message = '') => {
-    setNotifications((n) => [{ id: ++notifSeq, level, title, message, time: Date.now(), read: false }, ...n].slice(0, 100));
+  // action (optional): what clicking the entry in the PET log does, e.g. { type: 'teams', convId }
+  const notify = useCallback((level, title, message = '', action = null) => {
+    setNotifications((n) => [{ id: ++notifSeq, level, title, message, action, time: Date.now(), read: false }, ...n].slice(0, 100));
   }, []);
+
+  // PET "incoming signal" alerts (orange waves) — cleared when you open the PET log.
+  const [petAlerts, setPetAlerts] = useState(0);
 
   useEffect(() => {
     let ws;
@@ -117,6 +125,42 @@ export default function App() {
     setReloadToken((n) => n + 1);
   }, []);
 
+  // ---- apps (Teams, Outlook, ...) open as tabs ---------------------------
+  const APP_NAMES = { teams: 'Teams', outlook: 'Outlook', gmail: 'Gmail', calendar: 'Calendar' };
+  const openApp = useCallback((name) => {
+    const key = appKey(name);
+    setTabs((ts) => (ts.some((t) => t.path === key) ? ts : [...ts, { path: key, name: APP_NAMES[name] || name, dirty: false, app: name }]));
+    setActivePath(key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Teams unread count (sidebar badge) + PET pings for messages you're not looking at.
+  const [teamsUnread, setTeamsUnread] = useState(() => teams.unreadTotal());
+  // Only @mentions, VIP people and watched conversations alert the PET; everything else is just unread badges.
+  useEffect(
+    () =>
+      teams.subscribe((evt) => {
+        setTeamsUnread(teams.unreadTotal());
+        if (evt.type !== 'incoming' || evt.seen || !evt.alert) return;
+        const where = evt.kind === 'channel' ? `#${evt.title}` : evt.title;
+        const title =
+          evt.alert === 'mention' ? `@ Mentioned in ${where}` : evt.alert === 'vip' ? `★ ${evt.from}` : `📡 ${where}`;
+        notify('alert', title, `${evt.from}: ${evt.text}`, { type: 'teams', convId: evt.convId });
+        setPetAlerts((n) => n + 1);
+      }),
+    [notify],
+  );
+
+  const openNotification = useCallback(
+    (n) => {
+      if (n.action?.type === 'teams') {
+        openApp('teams');
+        teams.requestOpen(n.action.convId);
+      }
+    },
+    [openApp],
+  );
+
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
 
@@ -132,6 +176,26 @@ export default function App() {
 
   const setDirty = useCallback((path, dirty) => {
     setTabs((ts) => (ts.some((t) => t.path === path && t.dirty !== dirty) ? ts.map((t) => (t.path === path ? { ...t, dirty } : t)) : ts));
+  }, []);
+
+  // ---- Alt shortcuts (ignored while typing in the terminal; shells use Alt keys) ----
+  //   Alt+A / Alt+D   previous / next tab (wraps)
+  //   Alt+W           close current tab
+  //   Alt+1 / 2 / 3   Teams / Calendar / Outlook
+  //   Alt+Q / Alt+E   emphasize previous / next workspace project (expand it, collapse the last)
+  const shortcutRef = useRef({});
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.target instanceof Element && e.target.closest('.terminal-panel')) return;
+      const action = shortcutRef.current[e.code];
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      action();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
   useEffect(() => {
@@ -151,7 +215,13 @@ export default function App() {
   const [currentProject, setCurrentProject] = useState(() => loadLocal('pet.currentProject', null));
   useEffect(() => saveLocal('pet.currentProject', currentProject), [currentProject]);
   const activeFile = isDiffKey(activePath) ? diffTarget(activePath) : activePath;
-  const projectOf = (p) => (p ? projects.find((pr) => isInside(p, pr.path))?.path : undefined);
+  // Most specific project containing the path (projects can be nested, e.g. C:\Users and C:\Users\me\repo).
+  const projectOf = (p) =>
+    p
+      ? projects
+          .filter((pr) => isInside(p, pr.path))
+          .sort((a, b) => b.path.length - a.path.length)[0]?.path
+      : undefined;
   useEffect(() => {
     const p = projectOf(activeFile);
     if (p) setCurrentProject(p);
@@ -162,6 +232,186 @@ export default function App() {
   }, [focusProject]);
   const terminalCwd =
     projects.find((p) => p.path === currentProject)?.path || projectOf(activeFile) || projects[0]?.path || home;
+
+  const switchTab = (dir) => {
+    const ts = tabsRef.current;
+    if (ts.length < 2) return;
+    const i = ts.findIndex((t) => t.path === activePath);
+    setActivePath(ts[(i + dir + ts.length) % ts.length].path);
+  };
+  const emphasizeProject = (dir) => {
+    if (!projects.length) return;
+    let i = projects.findIndex((p) => p.path === currentProject);
+    i = i < 0 ? (dir > 0 ? 0 : projects.length - 1) : (i + dir + projects.length) % projects.length;
+    setFocusProject({ path: projects[i].path, t: Date.now(), exclusive: true });
+  };
+  shortcutRef.current = {
+    KeyA: () => switchTab(-1),
+    KeyD: () => switchTab(1),
+    KeyW: () => activePath && closeTab(activePath),
+    Digit1: () => openApp('teams'),
+    Digit2: () => openApp('calendar'),
+    Digit3: () => openApp('outlook'),
+    KeyQ: () => emphasizeProject(-1),
+    KeyE: () => emphasizeProject(1),
+  };
+
+  // ---- menu bar ---------------------------------------------------------
+  const commandsRef = useRef({}); // filled by EditorArea: save, saveAll, editorAction, zoom, focus...
+  const [sidebarHidden, setSidebarHidden] = useState(() => loadLocal('pet.sidebarHidden', false));
+  useEffect(() => saveLocal('pet.sidebarHidden', sidebarHidden), [sidebarHidden]);
+  const [modal, setModal] = useState(null); // 'newFile' | 'newFolder' | 'shortcuts' | 'about'
+  const [reveal, setReveal] = useState(null); // { path, t } — expand the tree down to a new file
+
+  // Ctrl+B toggles the sidebar (not while typing in the terminal).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyB') return;
+      if (e.target instanceof Element && e.target.closest('.terminal-panel')) return;
+      e.preventDefault();
+      setSidebarHidden((h) => !h);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  // Branch + change count for the current project (right side of the menu bar).
+  const currentProj = projects.find((p) => p.path === terminalCwd) || null;
+  const [projGit, setProjGit] = useState(null);
+  useEffect(() => {
+    if (!currentProj) return setProjGit(null);
+    let alive = true;
+    const fetchIt = () =>
+      api
+        .gitStatus(currentProj.path)
+        .then((r) => alive && setProjGit(r))
+        .catch(() => alive && setProjGit(null));
+    fetchIt();
+    const t = setInterval(fetchIt, 15000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [currentProj?.path, gitTick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // New file/folder relative to the current project.
+  const createEntry = async (rel, type) => {
+    const base = currentProj?.path || projects[0]?.path;
+    if (!base) throw new Error('Add a project folder first.');
+    const sep = base.includes('\\') ? '\\' : '/';
+    const clean = rel.replace(/[\\/]+/g, sep).replace(/^[\\/]+/, '');
+    const r = await api.create(base + sep + clean, type);
+    setReveal({ path: r.path, t: Date.now() });
+    if (type === 'file') openFile(r.path);
+  };
+
+  const addProjectViaPicker = async () => {
+    try {
+      const { path } = await api.pickFolder();
+      if (path) await addProject(path);
+    } catch (e) {
+      notify('error', 'Could not add folder', e.message);
+    }
+  };
+
+  const closeAllTabs = () => {
+    const dirty = tabsRef.current.filter((t) => t.dirty);
+    if (dirty.length && !window.confirm(`${dirty.length} file(s) have unsaved changes. Close all anyway?`)) return;
+    setTabs([]);
+    setActivePath(null);
+  };
+
+  const canEdit = !!activePath && !isDiffKey(activePath) && !isAppKey(activePath);
+  const cmd = (name, ...args) => () => commandsRef.current[name]?.(...args);
+  const edit = (id) => cmd('editorAction', id);
+  // Built when a menu opens, so checkmarks/labels that come from the editor are current.
+  const menus = () => [
+    {
+      label: 'File',
+      items: [
+        { label: 'New File…', action: () => setModal('newFile'), disabled: !projects.length },
+        { label: 'New Folder…', action: () => setModal('newFolder'), disabled: !projects.length },
+        { label: 'Add Project Folder…', action: addProjectViaPicker },
+        { separator: true },
+        { label: 'Save', shortcut: 'Ctrl+S', action: cmd('save'), disabled: !canEdit },
+        { label: 'Save All', shortcut: 'Ctrl+Shift+S', action: cmd('saveAll'), disabled: !tabs.some((t) => t.dirty) },
+        { separator: true },
+        { label: 'Close Tab', shortcut: 'Alt+W', action: () => activePath && closeTab(activePath), disabled: !activePath },
+        { label: 'Close All Tabs', action: closeAllTabs, disabled: !tabs.length },
+      ],
+    },
+    {
+      label: 'Edit',
+      items: [
+        { label: 'Undo', shortcut: 'Ctrl+Z', action: edit('undo'), disabled: !canEdit },
+        { label: 'Redo', shortcut: 'Ctrl+Y', action: edit('redo'), disabled: !canEdit },
+        { separator: true },
+        { label: 'Find', shortcut: 'Ctrl+F', action: edit('actions.find'), disabled: !canEdit },
+        { label: 'Replace', shortcut: 'Ctrl+H', action: edit('editor.action.startFindReplaceAction'), disabled: !canEdit },
+        { separator: true },
+        { label: 'Toggle Comment', shortcut: 'Ctrl+/', action: edit('editor.action.commentLine'), disabled: !canEdit },
+        { label: 'Format Document', shortcut: 'Shift+Alt+F', action: edit('editor.action.formatDocument'), disabled: !canEdit },
+      ],
+    },
+    {
+      label: 'View',
+      items: [
+        { label: 'Show Terminal', shortcut: 'Ctrl+`', action: () => setTermOpen(true) },
+        { label: 'Sidebar', shortcut: 'Ctrl+B', checked: !sidebarHidden, action: () => setSidebarHidden((h) => !h) },
+        { label: 'Focus Mode', checked: !!commandsRef.current.focusMode, action: cmd('toggleFocus') },
+        { separator: true },
+        { label: 'Zoom In', action: cmd('zoom', 1) },
+        { label: 'Zoom Out', action: cmd('zoom', -1) },
+        { label: `Reset Zoom (${commandsRef.current.fontSize ?? 11}px)`, action: cmd('zoomReset') },
+        { separator: true },
+        { label: 'Command Palette', shortcut: 'F1', action: edit('editor.action.quickCommand'), disabled: !canEdit },
+      ],
+    },
+    {
+      label: 'Go',
+      items: [
+        { label: 'Next Tab', shortcut: 'Alt+D', action: () => switchTab(1), disabled: tabs.length < 2 },
+        { label: 'Previous Tab', shortcut: 'Alt+A', action: () => switchTab(-1), disabled: tabs.length < 2 },
+        { separator: true },
+        { label: 'Next Project', shortcut: 'Alt+E', action: () => emphasizeProject(1), disabled: !projects.length },
+        { label: 'Previous Project', shortcut: 'Alt+Q', action: () => emphasizeProject(-1), disabled: !projects.length },
+        { separator: true },
+        { label: 'Go to Line…', shortcut: 'Ctrl+G', action: edit('editor.action.gotoLine'), disabled: !canEdit },
+      ],
+    },
+    {
+      label: 'Git',
+      items: [{ label: 'Refresh Changes', action: () => setGitTick((n) => n + 1) }],
+    },
+    {
+      label: 'Apps',
+      items: [
+        { label: 'Teams', shortcut: 'Alt+1', action: () => openApp('teams') },
+        { label: 'Calendar', shortcut: 'Alt+2', action: () => openApp('calendar') },
+        { label: 'Outlook', shortcut: 'Alt+3', action: () => openApp('outlook') },
+        { label: 'Gmail', action: () => openApp('gmail') },
+      ],
+    },
+    {
+      label: 'Help',
+      items: [
+        { label: 'Keyboard Shortcuts', action: () => setModal('shortcuts') },
+        { label: 'About PET IDE', action: () => setModal('about') },
+      ],
+    },
+  ];
+
+  const changeCount = projGit?.isRepo ? projGit.files.length : 0;
+  const menuRight = currentProj && (
+    <span className="mb-status" style={{ '--repo-color': projectColor(currentProj.path) }} title={currentProj.path}>
+      <span className="repo-dot" />
+      <span className="mb-proj">{currentProj.name}</span>
+      {projGit?.branch && <span className="mb-branch">⎇ {projGit.branch}</span>}
+      {projGit?.isRepo && (
+        <span className={`mb-changes ${changeCount ? 'dirty' : ''}`}>{changeCount ? `● ${changeCount} changed` : '✓ clean'}</span>
+      )}
+    </span>
+  );
 
   // ---- sidebar resize ---------------------------------------------------
   const startSidebarDrag = (e) => {
@@ -187,13 +437,22 @@ export default function App() {
         setNotifications={setNotifications}
         projects={projects}
         onProjectClick={(p) => setFocusProject({ path: p.path, t: Date.now() })}
+        petAlerts={petAlerts}
+        onAckAlerts={() => setPetAlerts(0)}
+        onNotificationClick={openNotification}
       />
+      <MenuBar menus={menus} right={menuRight} />
       <div className="app">
       <div className="body">
-        <div className="sidebar" style={{ width: sidebarWidth }}>
+        <div className="sidebar" style={{ width: sidebarWidth, display: sidebarHidden ? 'none' : undefined }}>
           {workspaceLoaded && (
             <Sidebar
+              reveal={reveal}
+              onOpenApp={openApp}
+              activeApp={activePath}
+              teamsUnread={teamsUnread}
               onSelectProject={setCurrentProject}
+              currentProject={currentProject}
               onOpenDiff={openDiff}
               gitRefreshToken={gitTick}
               projects={projects}
@@ -206,7 +465,7 @@ export default function App() {
             />
           )}
         </div>
-        <div className="resizer-x" onMouseDown={startSidebarDrag} />
+        {!sidebarHidden && <div className="resizer-x" onMouseDown={startSidebarDrag} />}
         <div className="main">
           <EditorArea
             tabs={tabs}
@@ -217,11 +476,25 @@ export default function App() {
             onDirty={setDirty}
             onSaved={() => setGitTick((n) => n + 1)}
             notify={notify}
+            commandsRef={commandsRef}
           />
           <TerminalPanel open={termOpen} setOpen={setTermOpen} cwd={terminalCwd} />
         </div>
       </div>
       </div>
+
+      {(modal === 'newFile' || modal === 'newFolder') && (
+        <PromptModal
+          title={modal === 'newFile' ? 'NEW FILE' : 'NEW FOLDER'}
+          label={`In ${currentProj?.name || projects[0]?.name || 'project'}:`}
+          placeholder={modal === 'newFile' ? 'src/utils/helpers.js' : 'src/components/widgets'}
+          hint="Path relative to the project root; missing folders are created."
+          onSubmit={(rel) => createEntry(rel, modal === 'newFile' ? 'file' : 'dir')}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === 'shortcuts' && <ShortcutsModal onClose={() => setModal(null)} />}
+      {modal === 'about' && <AboutModal onClose={() => setModal(null)} />}
     </div>
   );
 }

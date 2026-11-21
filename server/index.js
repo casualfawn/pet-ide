@@ -93,6 +93,22 @@ app.post('/api/fs/write', async (req, res) => {
   res.json({ ok: true, mtime: st.mtimeMs });
 });
 
+// Create a new empty file or folder (fails if it already exists).
+app.post('/api/fs/create', async (req, res) => {
+  const target = absPath(req.body?.path);
+  const type = req.body?.type === 'dir' ? 'dir' : 'file';
+  try {
+    await fs.access(target);
+    return res.status(409).json({ error: 'Already exists' });
+  } catch { /* good: doesn't exist */ }
+  if (type === 'dir') await fs.mkdir(target, { recursive: true });
+  else {
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, '', { flag: 'wx' });
+  }
+  res.json({ ok: true, path: target, type });
+});
+
 // ---- workspace persistence ---------------------------------------------------
 app.get('/api/workspace', async (_req, res) => {
   try {

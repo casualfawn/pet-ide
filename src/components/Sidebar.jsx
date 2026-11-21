@@ -83,7 +83,43 @@ function TreeNode({ entry, depth, ctx }) {
   );
 }
 
-export default function Sidebar({ onSelectProject, projects, onAddProject, onRemoveProject, onOpenFile, onOpenDiff, gitRefreshToken, activePath, focusProject, notify }) {
+const APPS = [
+  { key: 'outlook', label: 'Outlook', icon: '✉', soon: true },
+  { key: 'gmail', label: 'Gmail', icon: '@', soon: true },
+  { key: 'calendar', label: 'Calendar', icon: '▦', soon: true },
+  { key: 'teams', label: 'Teams', icon: '◈' },
+];
+
+// Collapsed "APPS" menu pinned to the bottom of the sidebar.
+function AppsMenu({ onOpenApp, activeApp, teamsUnread }) {
+  const [open, setOpen] = useState(() => loadLocal('pet.appsOpen', false));
+  useEffect(() => saveLocal('pet.appsOpen', open), [open]);
+  return (
+    <div className="apps-menu">
+      <div className="apps-head" onClick={() => setOpen((o) => !o)}>
+        <span className="twisty">{open ? '▾' : '▸'}</span>
+        <span className="apps-title">APPS</span>
+        {!open && teamsUnread > 0 && <span className="count-badge small">{teamsUnread}</span>}
+      </div>
+      {open &&
+        APPS.map((a) => (
+          <div
+            key={a.key}
+            className={`app-row ${activeApp === 'app::' + a.key ? 'active' : ''} ${a.soon ? 'soon' : ''}`}
+            onClick={() => onOpenApp(a.key)}
+            title={a.soon ? `${a.label} — coming soon` : a.label}
+          >
+            <span className="app-icon">{a.icon}</span>
+            <span className="app-label">{a.label}</span>
+            {a.soon && <span className="app-soon">SOON</span>}
+            {a.key === 'teams' && teamsUnread > 0 && <span className="count-badge small">{teamsUnread}</span>}
+          </div>
+        ))}
+    </div>
+  );
+}
+
+export default function Sidebar({ reveal, onOpenApp, activeApp, teamsUnread, onSelectProject, currentProject, projects, onAddProject, onRemoveProject, onOpenFile, onOpenDiff, gitRefreshToken, activePath, focusProject, notify }) {
   const [expanded, setExpanded] = useState(() => new Set(loadLocal('pet.expanded', [])));
   // DIFF sections start collapsed; remembered per project.
   const [diffOpen, setDiffOpen] = useState(() => new Set(loadLocal('pet.diffOpen', [])));
@@ -146,10 +182,34 @@ export default function Sidebar({ onSelectProject, projects, onAddProject, onRem
     if (fresh.length) setExpanded((s) => new Set([...s, ...fresh.map((p) => p.path)]));
   }, [projects]);
 
-  // Top-bar project click: expand + scroll into view.
+  // Reveal a path (e.g. a newly created file): expand + reload every folder from its project root down.
+  useEffect(() => {
+    if (!reveal) return;
+    const proj = projects.filter((p) => isInside(reveal.path, p.path)).sort((a, b) => b.path.length - a.path.length)[0];
+    if (!proj) return;
+    const sep = reveal.path.includes('\\') ? '\\' : '/';
+    const dirs = [];
+    let cur = reveal.path.slice(0, reveal.path.lastIndexOf(sep));
+    while (cur && isInside(cur, proj.path)) {
+      dirs.unshift(cur);
+      if (cur.length <= proj.path.length) break;
+      cur = cur.slice(0, cur.lastIndexOf(sep));
+    }
+    setExpanded((s) => new Set([...s, ...dirs]));
+    dirs.forEach((d) => load(d));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal]);
+
+  // Top-bar project click / Alt+Q / Alt+E: expand + scroll into view.
+  // "exclusive" (Alt+Q/E) also collapses the other project roots; their inner folders stay expanded.
   useEffect(() => {
     if (!focusProject) return;
-    setExpanded((s) => new Set(s).add(focusProject.path));
+    setExpanded((s) => {
+      const n = new Set(s);
+      if (focusProject.exclusive) for (const p of projects) if (p.path !== focusProject.path) n.delete(p.path);
+      n.add(focusProject.path);
+      return n;
+    });
     projectRefs.current.get(focusProject.path)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [focusProject]);
 
@@ -241,7 +301,7 @@ export default function Sidebar({ onSelectProject, projects, onAddProject, onRem
           return (
             <div key={p.path} className="project" onMouseDown={() => onSelectProject?.(p.path)} ref={(el) => projectRefs.current.set(p.path, el)} style={{ '--repo-color': projectColor(p.path) }}>
               <div
-                className="project-head"
+                className={`project-head ${currentProject === p.path ? 'current' : ''}`}
                 onClick={() => {
                   toggle(p.path);
                   onSelectProject?.(p.path);
@@ -308,6 +368,8 @@ export default function Sidebar({ onSelectProject, projects, onAddProject, onRem
           );
         })}
       </div>
+
+      <AppsMenu onOpenApp={onOpenApp} activeApp={activeApp} teamsUnread={teamsUnread} />
     </div>
   );
 }
