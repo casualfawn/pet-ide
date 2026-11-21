@@ -83,7 +83,7 @@ function TreeNode({ entry, depth, ctx }) {
   );
 }
 
-export default function Sidebar({ projects, onAddProject, onRemoveProject, onOpenFile, onOpenDiff, gitRefreshToken, activePath, focusProject, notify }) {
+export default function Sidebar({ onSelectProject, projects, onAddProject, onRemoveProject, onOpenFile, onOpenDiff, gitRefreshToken, activePath, focusProject, notify }) {
   const [expanded, setExpanded] = useState(() => new Set(loadLocal('pet.expanded', [])));
   // DIFF sections start collapsed; remembered per project.
   const [diffOpen, setDiffOpen] = useState(() => new Set(loadLocal('pet.diffOpen', [])));
@@ -239,8 +239,15 @@ export default function Sidebar({ projects, onAddProject, onRemoveProject, onOpe
           const status = git[p.path];
           const changeCount = status?.isRepo ? status.files.length : 0;
           return (
-            <div key={p.path} className="project" ref={(el) => projectRefs.current.set(p.path, el)} style={{ '--repo-color': projectColor(p.path) }}>
-              <div className="project-head" onClick={() => toggle(p.path)} title={p.path}>
+            <div key={p.path} className="project" onMouseDown={() => onSelectProject?.(p.path)} ref={(el) => projectRefs.current.set(p.path, el)} style={{ '--repo-color': projectColor(p.path) }}>
+              <div
+                className="project-head"
+                onClick={() => {
+                  toggle(p.path);
+                  onSelectProject?.(p.path);
+                }}
+                title={p.path}
+              >
                 <span className="twisty">{open ? '▾' : '▸'}</span>
                 <span className="repo-dot" />
                 <span className="project-name">{p.name}</span>

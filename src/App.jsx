@@ -146,9 +146,22 @@ export default function App() {
   // Distinct colour per workspace project (used by sidebar, working tree, diff tabs).
   assignProjectColors(projects.map((p) => p.path));
 
+  // "Current project" = the one you last worked in (opened a file/diff in, or clicked in the sidebar/top bar).
+  // New terminals open there.
+  const [currentProject, setCurrentProject] = useState(() => loadLocal('pet.currentProject', null));
+  useEffect(() => saveLocal('pet.currentProject', currentProject), [currentProject]);
   const activeFile = isDiffKey(activePath) ? diffTarget(activePath) : activePath;
+  const projectOf = (p) => (p ? projects.find((pr) => isInside(p, pr.path))?.path : undefined);
+  useEffect(() => {
+    const p = projectOf(activeFile);
+    if (p) setCurrentProject(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFile, projects]);
+  useEffect(() => {
+    if (focusProject) setCurrentProject(focusProject.path);
+  }, [focusProject]);
   const terminalCwd =
-    (activeFile && projects.find((p) => isInside(activeFile, p.path))?.path) || projects[0]?.path || home;
+    projects.find((p) => p.path === currentProject)?.path || projectOf(activeFile) || projects[0]?.path || home;
 
   // ---- sidebar resize ---------------------------------------------------
   const startSidebarDrag = (e) => {
@@ -180,6 +193,7 @@ export default function App() {
         <div className="sidebar" style={{ width: sidebarWidth }}>
           {workspaceLoaded && (
             <Sidebar
+              onSelectProject={setCurrentProject}
               onOpenDiff={openDiff}
               gitRefreshToken={gitTick}
               projects={projects}

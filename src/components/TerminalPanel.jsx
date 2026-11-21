@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { baseName, loadLocal, saveLocal } from '../api.js';
+import { baseName, isInside, loadLocal, projectColor, saveLocal } from '../api.js';
 
 const THEME = {
   background: 'rgba(0, 0, 0, 0)', // panel's --term-bg shows through
@@ -131,9 +131,16 @@ export default function TerminalPanel({ open, setOpen, cwd }) {
     if (next.length === 0) setOpen(false);
   };
 
-  // First open creates a shell.
+  // Opening the panel lands you in the current project's directory:
+  // stay on the active session if it's already there, else switch to one that is, else start one.
   useEffect(() => {
-    if (open && terms.length === 0) addTerm();
+    if (!open) return;
+    const same = (a, b) => !!a && !!b && isInside(a, b) && isInside(b, a);
+    const cur = terms.find((t) => t.id === active);
+    if (cur && same(cur.cwd, cwd)) return;
+    const match = terms.find((t) => same(t.cwd, cwd));
+    if (match) setActive(match.id);
+    else addTerm();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -188,7 +195,14 @@ export default function TerminalPanel({ open, setOpen, cwd }) {
           <span className="prompt-glyph">&gt;_</span>
           <div className="term-tabs" onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
             {terms.map((t) => (
-              <div key={t.id} className={`term-tab ${t.id === active ? 'active' : ''}`} onClick={() => setActive(t.id)} title={t.cwd}>
+              <div
+                key={t.id}
+                className={`term-tab ${t.id === active ? 'active' : ''}`}
+                onClick={() => setActive(t.id)}
+                title={t.cwd}
+                style={{ '--repo-color': projectColor(t.cwd) }}
+              >
+                <span className="repo-dot" />
                 <span>
                   {t.id}: {t.label}
                 </span>
