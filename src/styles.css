@@ -1,0 +1,323 @@
+/* Functional base styling — Megaman EXE theming comes later. */
+:root {
+  --bg: #07101e;
+  --panel: #0c1a2e;
+  --panel-2: #10223b;
+  --border: #1d3a5f;
+  --text: #d6ecff;
+  --muted: #7d9cbf;
+  --accent: #4fc3ff;
+  --accent-2: #2a7fff;
+  --green: #3ee06e;
+  --red: #ff5a5a;
+  --yellow: #ffd84a;
+  --strip-h: 26px;
+  --topbar-h: 52px;
+
+  /* Glass tuning knobs: lower alpha = more see-through. */
+  --glass-chrome: rgba(6, 16, 32, 0.85);   /* tab strip */
+  --glass-side: rgba(6, 16, 32, 0.8);      /* sidebar */
+  --glass-editor: rgba(4, 10, 22, 0.75);   /* code area */
+  --glass-blur: 0px;                       /* backdrop blur behind the window (off) */
+  --term-bg: rgba(4, 12, 26, 0.6);         /* terminal: deep navy tint, some see-through */
+  --term-blur: 10px;                 /* blurs code behind the terminal so text stays readable */
+
+  --status-w: 136px;                    /* status indicator box (image stretches to fill) */
+  --status-h: 48px;
+  --topbar-offset: 8px;                    /* nudges status / PET / project bars down toward the window */
+  --pet-h: 44px;                           /* PET notification icon height */
+  --app-max-width: 1100px;                /* IDE window width cap (column layout) */
+
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+body {
+  background: var(--bg) url('/backgrounds/cyberworld1.jpg') center / cover no-repeat fixed;
+  image-rendering: pixelated; /* keep the pixel art crisp when scaled */
+}
+#root { display: flex; align-items: center; justify-content: center; padding: 24px 48px; }
+#root * { image-rendering: auto; }
+body.dragging-x, body.dragging-x * { cursor: col-resize !important; user-select: none; }
+body.dragging-y, body.dragging-y * { cursor: row-resize !important; user-select: none; }
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.6; cursor: default; }
+.icon-btn { background: transparent; border: none; padding: 2px 6px; color: var(--muted); font-size: 14px; line-height: 1; }
+.icon-btn:hover { color: var(--accent); }
+.link-btn { background: none; border: none; color: var(--accent); padding: 0; }
+
+/* Column holding the floating top bar + the IDE window, centered on the page. */
+.shell {
+  width: 100%;
+  max-width: var(--app-max-width);
+  height: 100%;
+  max-height: 1100px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.app {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(79, 195, 255, 0.55);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 24px rgba(79, 195, 255, 0.25), 0 20px 60px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(var(--glass-blur));
+}
+
+/* ---- top bar -------------------------------------------------------- */
+.topbar {
+  height: var(--topbar-h);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 2px;
+  /* Floats above the window, directly on the background. */
+  background: transparent;
+  position: relative;
+  z-index: 30; /* keep the PET dropdown above the window */
+  transform: translateY(var(--topbar-offset));
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.7));
+}
+.status-indicator {
+  width: var(--status-w);
+  height: var(--status-h);
+  border: 2px solid var(--muted);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.6);
+}
+/* Stretch to fill the box; keep pixel art crisp. */
+#root .status-indicator img { width: 100%; height: 100%; object-fit: fill; image-rendering: pixelated; display: block; }
+.status-indicator:has(img) { padding: 0; border: none; border-radius: 0; background: none; }
+.status-placeholder { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; color: var(--muted); }
+.status-building { border-color: var(--yellow); }
+.status-building .status-placeholder { color: var(--yellow); }
+.status-success { border-color: var(--green); }
+.status-success .status-placeholder { color: var(--green); }
+.status-error { border-color: var(--red); }
+.status-error .status-placeholder { color: var(--red); }
+.status-warning { border-color: #ff9f40; }
+.status-warning .status-placeholder { color: #ff9f40; }
+
+.pet-wrap { position: relative; }
+.pet-btn {
+  position: relative; display: flex; align-items: center;
+  padding: 0; background: none; border: none;
+}
+.pet-btn:hover:not(:disabled) { border: none; }
+#root .pet-icon {
+  height: var(--pet-h); width: auto; display: block;
+  image-rendering: pixelated;
+  transition: transform 0.1s, filter 0.2s;
+}
+.pet-icon-stack { position: relative; display: block; }
+#root .pet-icon-lit { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+/* Hover: the screen powers on green with a quick flicker, then stays lit. */
+.pet-btn:hover .pet-icon-lit { animation: pet-screen-on 0.35s steps(1, end) forwards; }
+@keyframes pet-screen-on {
+  0%   { opacity: 0.6; }
+  20%  { opacity: 0.1; }
+  40%  { opacity: 0.9; }
+  60%  { opacity: 0.4; }
+  80%, 100% { opacity: 1; }
+}
+.pet-btn:hover .pet-icon { filter: brightness(1.1); }
+.pet-btn:active .pet-icon-stack { transform: scale(0.96); }
+.pet-btn.has-unread .pet-icon-stack { filter: drop-shadow(0 0 5px var(--accent)); }
+.badge {
+  position: absolute; top: -4px; right: -10px;
+  background: var(--red); color: #fff;
+  font-size: 10px; font-weight: 700;
+  border-radius: 8px; padding: 0 5px; min-width: 16px; text-align: center;
+}
+.pet-panel {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 50;
+  width: 340px; max-height: 420px;
+  display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--accent-2); border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.pet-panel-head { display: flex; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); font-weight: 700; letter-spacing: 1px; }
+.pet-empty { padding: 16px; color: var(--muted); }
+.pet-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.pet-item { padding: 8px 10px; border-bottom: 1px solid var(--border); border-left: 3px solid var(--muted); }
+.pet-item.lvl-success { border-left-color: var(--green); }
+.pet-item.lvl-error { border-left-color: var(--red); }
+.pet-item.lvl-warning { border-left-color: #ff9f40; }
+.pet-item.lvl-info { border-left-color: var(--accent); }
+.pet-item-title { font-weight: 600; }
+.pet-item-msg { color: var(--muted); white-space: pre-wrap; word-break: break-all; margin-top: 2px; }
+.pet-item-time { color: var(--muted); font-size: 11px; margin-top: 3px; }
+
+.project-bars { display: flex; gap: 4px; align-items: center; flex-wrap: nowrap; overflow: hidden; }
+.project-bar {
+  width: 26px; height: 12px; padding: 0;
+  background: var(--green); border: 1px solid #1d8a42; border-radius: 1px;
+}
+.project-bar:hover { filter: brightness(1.25); border-color: #fff; }
+
+/* ---- body layout ---------------------------------------------------- */
+.body { flex: 1; display: flex; min-height: 0; }
+.sidebar { flex: none; background: var(--glass-side); min-width: 0; }
+.resizer-x { width: 4px; flex: none; cursor: col-resize; background: rgba(29, 58, 95, 0.7); }
+.resizer-x:hover { background: var(--accent-2); }
+.main { flex: 1; position: relative; min-width: 0; display: flex; flex-direction: column; }
+
+/* ---- sidebar ---------------------------------------------------------- */
+.sidebar-inner { height: 100%; display: flex; flex-direction: column; }
+.sidebar-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; color: var(--muted);
+}
+.sidebar-head .icon-btn { font-size: 18px; }
+.add-project { padding: 6px 10px 10px; border-bottom: 1px solid var(--border); }
+.add-project input {
+  width: 100%; padding: 5px 7px; font: inherit; color: var(--text);
+  background: rgba(0, 0, 0, 0.55); border: 1px solid var(--border); border-radius: 3px; outline: none;
+}
+.add-project input:focus { border-color: var(--accent); }
+.add-project-actions { display: flex; gap: 6px; margin-top: 6px; }
+.hint { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.hint.error, .tree-note.error { color: var(--red); }
+
+.tree { flex: 1; overflow: auto; padding-bottom: 20px; }
+.empty-workspace { padding: 16px 12px; color: var(--muted); }
+.project-head {
+  display: flex; align-items: center; gap: 4px;
+  padding: 4px 6px; cursor: pointer; user-select: none;
+  font-weight: 700; font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
+  background: rgba(16, 34, 59, 0.92); border-top: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 1;
+}
+.project-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-actions { display: none; }
+.project-head:hover .project-actions { display: flex; }
+.project-actions .icon-btn { font-size: 12px; }
+
+.tree-row {
+  display: flex; align-items: center; gap: 4px;
+  height: 22px; padding-right: 8px; cursor: pointer; user-select: none; white-space: nowrap;
+}
+.tree-row:hover { background: rgba(79, 195, 255, 0.08); }
+.tree-row.active { background: rgba(79, 195, 255, 0.18); }
+.tree-row .label { overflow: hidden; text-overflow: ellipsis; }
+.twisty { width: 12px; flex: none; text-align: center; color: var(--muted); font-size: 11px; }
+.node-icon { width: 14px; height: 11px; flex: none; border-radius: 2px; }
+.node-icon.dir { background: #2a6fb8; }
+.node-icon.dir-open { background: #4fc3ff; }
+.node-icon.file { width: 10px; height: 13px; margin: 0 2px; border: 1px solid var(--muted); border-radius: 1px; }
+.tree-note { height: 22px; line-height: 22px; color: var(--muted); font-style: italic; }
+
+/* ---- editor ----------------------------------------------------------- */
+.editor-area {
+  position: absolute; inset: 0 0 var(--strip-h) 0;
+  display: flex; flex-direction: column;
+}
+.tabs {
+  flex: none; display: flex; height: 35px;
+  background: var(--glass-chrome); overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.tab {
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 6px 0 12px; min-width: 0; flex: none;
+  border-right: 1px solid var(--border); border-top: 2px solid transparent;
+  color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap;
+}
+.tab.active { background: var(--glass-editor); color: var(--text); border-top-color: var(--accent); }
+.tab-close { background: none; border: none; padding: 0; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 11px; }
+.tab-close:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+.tab-close .dot { display: none; }
+.tab.dirty .tab-close .x { display: none; }
+.tab.dirty .tab-close .dot { display: inline; color: var(--text); }
+.tab.dirty .tab-close:hover .x { display: inline; }
+.tab.dirty .tab-close:hover .dot { display: none; }
+.tab:not(.active):not(.dirty) .tab-close { visibility: hidden; }
+.tab:hover .tab-close { visibility: visible; }
+
+.editor-host-wrap { flex: 1; position: relative; min-height: 0; background: var(--glass-editor); }
+.editor-host { position: absolute; inset: 0; }
+.editor-empty {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  color: var(--muted);
+}
+.editor-empty-title { font-size: 28px; font-weight: 800; letter-spacing: 4px; color: var(--accent-2); }
+.editor-empty .keys { font-size: 12px; opacity: 0.8; }
+
+/* ---- terminal --------------------------------------------------------- */
+.terminal-strip {
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--strip-h);
+  display: flex; align-items: center; gap: 8px; padding: 0 12px;
+  border: none; border-top: 1px solid var(--border); border-radius: 0;
+  background: var(--term-bg); color: var(--muted); font-size: 11px; letter-spacing: 1.5px; text-align: left;
+}
+.terminal-strip:hover { color: var(--accent); background: rgba(16, 34, 59, 0.85); }
+.prompt-glyph { font-family: 'Cascadia Mono', Consolas, monospace; font-weight: 700; color: var(--accent); letter-spacing: 0; }
+.strip-count { margin-left: auto; letter-spacing: 0; }
+
+.terminal-panel {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
+  flex-direction: column;
+  background: var(--term-bg); border-top: 1px solid var(--accent-2);
+  backdrop-filter: blur(var(--term-blur));
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.6);
+}
+.resizer-y { position: absolute; top: -3px; left: 0; right: 0; height: 6px; cursor: row-resize; z-index: 2; }
+.resizer-y:hover { background: rgba(42, 127, 255, 0.5); }
+.terminal-head {
+  flex: none; display: flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 8px; background: rgba(12, 26, 46, 0.5); border-bottom: 1px solid rgba(29, 58, 95, 0.8);
+}
+.term-tabs {
+  flex: 1; display: flex; align-items: center; gap: 2px; min-width: 0; height: 100%;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; /* scrolls with wheel, no visible bar */
+}
+.term-tabs::-webkit-scrollbar { display: none; }
+.new-term-btn { flex: none; font-size: 16px; line-height: 1; padding: 0 6px; }
+.term-tab {
+  display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px;
+  border-radius: 3px; color: var(--muted); cursor: pointer; white-space: nowrap; font-size: 12px;
+}
+.term-tab.active { background: rgba(31, 75, 122, 0.45); color: var(--text); }
+.tab-close-sm { background: none; border: none; padding: 0 3px; font-size: 10px; color: var(--muted); }
+.tab-close-sm:hover { color: var(--red); }
+.terminal-body { flex: 1; min-height: 0; position: relative; padding: 4px 0 0 8px; }
+.xterm-host { width: 100%; height: 100%; }
+/* xterm.css paints its viewport solid #000; clear it so --term-bg shows through. */
+.terminal-panel .xterm,
+.terminal-panel .xterm-viewport,
+.terminal-panel .xterm-screen,
+.terminal-panel .xterm-scrollable-element,
+.terminal-panel .xterm-rows {
+  background-color: transparent !important;
+}
+/* Hide the terminal's vertical scrollbar; scrolling still works. */
+.terminal-panel .xterm .scrollbar,
+.terminal-panel .xterm .xterm-decoration-overview-ruler { display: none !important; }
+.terminal-panel .xterm-viewport { scrollbar-width: none; }
+.terminal-panel .xterm-viewport::-webkit-scrollbar { display: none; }
