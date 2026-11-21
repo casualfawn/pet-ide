@@ -325,6 +325,16 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* Diff view only: near-solid so the green/red highlights are easy to read. */
 .diff-host { background: var(--glass-diff); }
 .diff-node { position: absolute; inset: 0; }
+/* Focus mode for the normal editor: same backdrop as the diff view. */
+.editor-host.focused { background: var(--glass-diff); }
+.focus-btn {
+  position: absolute; top: 6px; right: 22px; z-index: 5;
+  width: 12px; height: 12px; padding: 0; border-radius: 2px;
+  background: transparent; border: 1.5px solid var(--muted);
+  opacity: 0.75;
+}
+.focus-btn:hover:not(:disabled) { opacity: 1; border-color: var(--accent); }
+.focus-btn.on { background: var(--accent); border-color: var(--accent); opacity: 1; box-shadow: 0 0 5px var(--accent); }
 .diff-expand-btn {
   position: absolute; top: 6px; right: 22px; z-index: 5;
   padding: 1px 7px; font-size: 15px; line-height: 1.3;

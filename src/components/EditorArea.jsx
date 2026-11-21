@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import monaco from '../monaco.js';
-import { api, isDiffKey, projectColor } from '../api.js';
+import { api, isDiffKey, loadLocal, projectColor, saveLocal } from '../api.js';
 
 const FONT = "'Cascadia Code', 'Cascadia Mono', Consolas, 'Courier New', monospace";
 const DIFF_FONT_SIZE = 11; // smaller than the editor's 14 so more of each side fits
@@ -19,6 +19,9 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
   const diffNodeRef = useRef(null);
   const overlaySlotRef = useRef(null);
   const [diffExpanded, setDiffExpanded] = useState(false);
+  // Focus mode: give the normal editor the same near-solid backdrop as the diff view.
+  const [focusMode, setFocusMode] = useState(() => loadLocal('pet.editorFocus', false));
+  useEffect(() => saveLocal('pet.editorFocus', focusMode), [focusMode]);
   const files = useRef(new Map()); // path -> { model, savedVersion, viewState }
   const diffs = useRef(new Map()); // diff key -> { original, modified }
   const shownPath = useRef(null);
@@ -292,8 +295,15 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
         ))}
       </div>
       <div className="editor-host-wrap">
-        <div ref={hostRef} className="editor-host" style={{ visibility: activePath && !showingDiff && !placeholder ? 'visible' : 'hidden' }} />
+        <div ref={hostRef} className={`editor-host ${focusMode ? 'focused' : ''}`} style={{ visibility: activePath && !showingDiff && !placeholder ? 'visible' : 'hidden' }} />
         <div ref={diffHostRef} className="editor-host diff-host" style={{ visibility: showingDiff && !placeholder ? 'visible' : 'hidden' }} />
+        {activePath && !showingDiff && !placeholder && (
+          <button
+            className={`focus-btn ${focusMode ? 'on' : ''}`}
+            title={focusMode ? 'Focus mode on — click for see-through editor' : 'Focus mode: solid editor background'}
+            onClick={() => setFocusMode((f) => !f)}
+          />
+        )}
         {showingDiff && !placeholder && !diffExpanded && (
           <button className="diff-expand-btn" title="Expand diff (click outside or Esc to close)" onClick={() => setDiffExpanded(true)}>
             ⤢
