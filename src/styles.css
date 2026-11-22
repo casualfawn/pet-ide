@@ -42,7 +42,7 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 body {
-  background: var(--bg) url('/backgrounds/cyberworld1.jpg') center / cover no-repeat fixed;
+  background: var(--bg) url('/backgrounds/cyberworld1_crop.jpg') /* left 3% cropped; original: cyberworld1.jpg */ center / cover no-repeat fixed;
   image-rendering: pixelated; /* keep the pixel art crisp when scaled */
 }
 #root { display: flex; align-items: center; justify-content: center; padding: 24px 48px; }
@@ -67,6 +67,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 
 /* Column holding the floating top bar + the IDE window, centered on the page. */
 .shell {
+  position: relative; z-index: 1; /* above the animated background layer */
   width: 100%;
   max-width: var(--app-max-width);
   height: calc(100% * var(--app-height-scale));
@@ -739,3 +740,134 @@ button:disabled { opacity: 0.6; cursor: default; }
 .tm-alert-tests .tm-chip:hover:not(:disabled) { background: rgba(255, 140, 26, 0.15); }
 .tm-demo-note { margin-top: 6px; color: var(--signal); font-size: 11px; }
 .tm-resync-overlay { position: absolute; inset: 0; z-index: 5; display: flex; background: rgba(6, 13, 26, 0.92); }
+
+/* ---- animated background (View ▸ Animated Background) ------------------- */
+.cyber-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+#root .cyber-bg-canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; mix-blend-mode: screen; }
+/* A soft scan band sweeping slowly down the screen. */
+.cyber-bg-scan {
+  position: absolute; left: 0; right: 0; top: -30vh; height: 30vh;
+  background: linear-gradient(180deg, transparent, rgba(79, 195, 255, 0.05) 45%, rgba(140, 220, 255, 0.09) 50%, rgba(79, 195, 255, 0.05) 55%, transparent);
+  animation: cyber-scan 11s linear infinite;
+}
+@keyframes cyber-scan { to { transform: translateY(160vh); } }
+@media (prefers-reduced-motion: reduce) { .cyber-bg-scan { animation: none; display: none; } }
+
+/* ---- pixel font (View ▸ Pixel Font): menu bar + sidebar ----------------- */
+/* Silkscreen for labels/headings (caps-style), Pixelify Sans for file names (readable mixed case). */
+body.pixel-ui .menubar,
+body.pixel-ui .mb-status,
+body.pixel-ui .sidebar-head,
+body.pixel-ui .project-head,
+body.pixel-ui .apps-head,
+body.pixel-ui .diff-row-label,
+body.pixel-ui .count-badge { font-family: 'Silkscreen', 'Orbitron', monospace; }
+body.pixel-ui .menu-title { font-size: 11px; font-weight: 400; letter-spacing: 1px; }
+body.pixel-ui .mb-status { font-size: 10px; letter-spacing: 0.5px; }
+body.pixel-ui .mb-branch,
+body.pixel-ui .mb-changes { font-family: 'Pixelify Sans', monospace; font-size: 12px; }
+body.pixel-ui .sidebar-head,
+body.pixel-ui .project-head,
+body.pixel-ui .apps-head { font-size: 11px; font-weight: 400; letter-spacing: 1px; }
+body.pixel-ui .diff-row-label { font-weight: 400; letter-spacing: 1px; }
+body.pixel-ui .tree,
+body.pixel-ui .app-row,
+body.pixel-ui .menu-dropdown { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; }
+body.pixel-ui .tree-row,
+body.pixel-ui .git-file,
+body.pixel-ui .app-row { font-size: 14px; }
+body.pixel-ui .menu-item { font-size: 13px; }
+body.pixel-ui .git-dir,
+body.pixel-ui .git-branch { font-size: 12px; }
+body.pixel-ui .menu-shortcut { font-family: 'Silkscreen', monospace; font-size: 9px; }
+
+/* ---- jack-in boot screen ------------------------------------------------ */
+.boot {
+  position: fixed; inset: 0; z-index: 5000; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, #0b2a52 0%, #061530 45%, #020812 100%);
+  font-family: 'Orbitron', 'Segoe UI', sans-serif; color: var(--accent);
+  cursor: default; user-select: none;
+}
+.boot::after { /* CRT scanlines */
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.25) 0 1px, transparent 1px 3px);
+}
+.boot-grid { /* perspective cyber floor */
+  position: absolute; left: -50%; right: -50%; bottom: -10%; height: 60%;
+  background:
+    repeating-linear-gradient(90deg, rgba(79, 195, 255, 0.22) 0 1px, transparent 1px 60px),
+    repeating-linear-gradient(0deg, rgba(79, 195, 255, 0.22) 0 1px, transparent 1px 60px);
+  transform: perspective(500px) rotateX(62deg); transform-origin: top;
+  mask-image: linear-gradient(180deg, transparent, #000 40%);
+  animation: boot-floor 1.2s linear infinite;
+}
+@keyframes boot-floor { to { background-position: 0 60px, 0 60px; } }
+.boot-center { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+
+.boot-pet { position: relative; height: 84px; animation: boot-pet-in 0.35s steps(4) both; }
+#root .boot-pet img { height: 84px; width: auto; display: block; image-rendering: pixelated; }
+#root .boot-pet .boot-pet-lit { position: absolute; inset: 0; opacity: 0; animation: boot-flicker 0.6s steps(1) 0.2s forwards; }
+@keyframes boot-pet-in { from { transform: scale(0.2); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes boot-flicker { 0% { opacity: 1; } 20% { opacity: 0; } 35% { opacity: 1; } 50% { opacity: 0.3; } 65%, 100% { opacity: 1; } }
+
+.boot-lines { font-family: 'Silkscreen', 'Share Tech Mono', monospace; font-size: 11px; color: #7fd8ff; min-height: 48px; text-align: left; }
+.boot-line {
+  white-space: pre; overflow: hidden; width: 0;
+  animation: boot-type 0.22s steps(20) forwards; animation-delay: calc(0.25s + var(--i) * 0.18s);
+}
+.boot-line:last-child { color: var(--green); }
+@keyframes boot-type { to { width: 22ch; } }
+
+.boot-jack { position: relative; margin-top: 6px; }
+.boot-jack-text {
+  position: relative; display: block;
+  font-size: clamp(44px, 8vw, 92px); font-weight: 700; font-style: italic; letter-spacing: 6px;
+  color: #eaf8ff;
+  text-shadow: 0 0 10px rgba(79, 195, 255, 0.9), 0 0 30px rgba(42, 127, 255, 0.8), 4px 4px 0 #1a4c9a;
+  opacity: 0; animation: boot-slam 0.32s cubic-bezier(0.2, 1.6, 0.4, 1) 0.85s forwards;
+}
+.boot-jack-text::after { /* glitch echo */
+  content: attr(data-text); position: absolute; inset: 0; color: #3ee06e; mix-blend-mode: screen;
+  opacity: 0; animation: boot-glitch 0.5s steps(2) 0.95s 2;
+}
+@keyframes boot-slam { from { opacity: 0; transform: translateX(-60px) skewX(-25deg) scale(1.5); } to { opacity: 1; transform: none; } }
+@keyframes boot-glitch { 0% { opacity: 0.7; transform: translate(-4px, 1px); } 50% { opacity: 0.5; transform: translate(4px, -1px); } 100% { opacity: 0; transform: none; } }
+.boot-streak {
+  position: absolute; left: -20%; right: -20%; top: 50%; height: 3px; margin-top: -1px;
+  background: linear-gradient(90deg, transparent, #fff, #4fc3ff, transparent);
+  transform: scaleX(0); opacity: 0;
+  animation: boot-streak 0.45s ease-out 0.85s forwards;
+}
+@keyframes boot-streak { 0% { transform: scaleX(0); opacity: 1; } 60% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+
+.boot-exe {
+  font-size: clamp(13px, 1.8vw, 20px); font-weight: 700; letter-spacing: 4px; color: #9fd8ff;
+  opacity: 0; animation: boot-fade-up 0.3s ease-out 1.35s forwards;
+}
+.boot-exe b { color: var(--yellow); text-shadow: 0 0 8px rgba(255, 216, 74, 0.6); }
+.boot-dot { color: var(--green); }
+@keyframes boot-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.boot-beam { /* vertical light beam that blows out to a flash on exit */
+  position: absolute; top: 0; bottom: 0; left: 50%; width: 4px; margin-left: -2px; z-index: 2;
+  background: linear-gradient(90deg, transparent, #fff, transparent);
+  opacity: 0; pointer-events: none;
+}
+.boot-skip {
+  position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; z-index: 1;
+  font-family: 'Silkscreen', monospace; font-size: 10px; letter-spacing: 2px; color: rgba(127, 216, 255, 0.5);
+  animation: boot-blink 1s steps(1) infinite;
+}
+@keyframes boot-blink { 50% { opacity: 0; } }
+
+.boot-leaving { animation: boot-out 0.55s ease-in forwards; }
+.boot-leaving .boot-beam { animation: boot-beam 0.55s ease-in forwards; }
+@keyframes boot-beam { 0% { opacity: 1; transform: scaleX(1); } 45% { opacity: 1; transform: scaleX(400); } 100% { opacity: 0; transform: scaleX(600); } }
+@keyframes boot-out {
+  0%, 40% { clip-path: inset(0 0 0 0); opacity: 1; }
+  100% { clip-path: inset(50% 0 50% 0); opacity: 0.6; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot *, .boot::after { animation-duration: 0.01s !important; animation-delay: 0s !important; }
+}

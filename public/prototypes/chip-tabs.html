@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chip Tabs — prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Silkscreen&family=Pixelify+Sans:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --accent: #4fc3ff; --accent-2: #2a7fff; --text: #d6ecff; --muted: #7d9cbf; --border: #1d3a5f;
+    --green: #3ee06e; --yellow: #ffd84a; --red: #ff5a5a;
+    --glass-chrome: rgba(6, 16, 32, 0.9); --glass-editor: rgba(4, 10, 22, 0.85);
+    /* chip classes */
+    --std: #e8c35a;  --std-dark: #8a6a1c;   /* standard chip → normal files */
+    --mega: #4fa8ff; --mega-dark: #1a4c9a;  /* mega chip → diffs */
+    --giga: #ff6fb0; --giga-dark: #8a1f55;  /* giga chip → apps (Teams…) */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 28px 16px 60px;
+    background: radial-gradient(ellipse at top, #0e2f5c, #050d1c 70%) fixed;
+    color: var(--text); font: 13px 'Segoe UI', system-ui, sans-serif;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; }
+  h1 { font-family: Orbitron, sans-serif; letter-spacing: 4px; font-size: 20px; color: var(--accent); margin: 0 0 4px; }
+  .sub { color: var(--muted); margin-bottom: 26px; }
+  .variant { margin-bottom: 34px; }
+  .v-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+  .v-name { font-family: Silkscreen, monospace; font-size: 14px; color: var(--yellow); }
+  .v-desc { color: var(--muted); }
+  .window { border: 1px solid rgba(79, 195, 255, 0.55); border-radius: 8px; overflow: hidden; box-shadow: 0 0 24px rgba(79,195,255,.2), 0 18px 40px rgba(0,0,0,.6); }
+  .code {
+    background: var(--glass-editor); padding: 10px 0; font: 11px/17px 'Cascadia Mono', Consolas, monospace; color: #9fc3e6; min-height: 110px;
+  }
+  .code div { padding-left: 52px; position: relative; white-space: pre; }
+  .code div::before { content: attr(data-n); position: absolute; left: 0; width: 38px; text-align: right; color: #3b5a7d; }
+  .k { color: #4fc3ff; } .s { color: #3ee06e; } .f { color: #ffd84a; } .c { color: #4c6a8c; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; }
+  .controls { display: flex; gap: 8px; margin: 0 0 26px; flex-wrap: wrap; }
+  .controls button {
+    font-family: Silkscreen, monospace; font-size: 11px; color: var(--accent); background: rgba(0,0,0,.4);
+    border: 1px solid var(--accent); padding: 4px 10px; cursor: pointer;
+  }
+  .controls button:hover { background: rgba(79,195,255,.15); }
+
+  .strip { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 0; background: var(--glass-chrome); overflow-x: auto; scrollbar-width: none; }
+  .icon { width: 16px; height: 16px; image-rendering: pixelated; flex: none; display: block; }
+  .x { margin-left: 2px; color: var(--muted); font-size: 10px; padding: 0 3px; cursor: pointer; visibility: hidden; }
+  .tab:hover .x, .tab.active .x { visibility: visible; }
+  .x:hover { color: var(--red); }
+
+  /* ===== A: CHIP CARDS ===================================================== */
+  .A .strip { height: 46px; gap: 6px; }
+  .A .tab {
+    --cc: var(--std); --cd: var(--std-dark);
+    position: relative; display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 8px 0 5px; cursor: pointer;
+    background: linear-gradient(180deg, #2a3646, #17202c); color: #b9cbe0;
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 3px 0 var(--cc);
+    transform: translateY(5px); transition: transform .12s, filter .12s;
+  }
+  .A .tab:hover { transform: translateY(2px); filter: brightness(1.15); }
+  .A .tab.active { transform: none; color: #fff; background: linear-gradient(180deg, #34475e, #1b2738); box-shadow: inset 0 0 0 1px var(--cc), inset 0 3px 0 var(--cc), 0 0 12px color-mix(in srgb, var(--cc) 50%, transparent); }
+  .A .art { /* the chip's picture window */
+    width: 26px; height: 26px; display: grid; place-items: center; flex: none;
+    background: radial-gradient(circle at 35% 30%, #2d6fb8, #0a1e3c); border: 1px solid var(--cd);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.15);
+  }
+  .A .meta { display: flex; flex-direction: column; line-height: 1.05; min-width: 0; }
+  .A .name { font-family: 'Pixelify Sans', sans-serif; font-size: 13px; white-space: nowrap; }
+  .A .stats { display: flex; gap: 6px; font-family: Silkscreen, monospace; font-size: 8px; color: var(--muted); }
+  .A .stats .dmg { color: var(--cc); }
+  .A .code-letter { /* chip code, bottom-right */
+    position: absolute; right: 3px; bottom: 2px; font-family: Silkscreen, monospace; font-size: 9px; color: var(--yellow);
+  }
+  .A .tab.dirty .code-letter { color: #fff; animation: blink 1s steps(1) infinite; }
+  .A .proj { position: absolute; left: 0; top: 3px; bottom: 0; width: 2px; background: var(--pc); }
+
+  /* ===== B: CHIP SLOTS ===================================================== */
+  .B .strip { height: 40px; padding-left: 14px; gap: 0; }
+  .B .tab {
+    --cc: var(--std); --cd: var(--std-dark);
+    position: relative; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 18px 0 16px; margin-left: -6px; cursor: pointer;
+    font-family: Silkscreen, monospace; font-size: 11px; color: #9fb8d6; text-transform: uppercase; letter-spacing: .5px;
+    background: linear-gradient(180deg, #16263c, #0b1628);
+    clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  }
+  .B .tab::before { /* chip-class band */
+    content: ''; position: absolute; left: 10px; right: 0; top: 0; height: 3px; background: var(--cc); opacity: .55;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 2px) 100%, 0 100%);
+  }
+  .B .tab::after { /* project notch */
+    content: ''; position: absolute; left: 3px; bottom: 0; width: 8px; height: 8px; background: var(--pc);
+    clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  }
+  .B .tab:hover { color: #fff; background: linear-gradient(180deg, #1e3554, #0e1d33); }
+  .B .tab.active { z-index: 2; height: 34px; color: #061020; background: linear-gradient(180deg, color-mix(in srgb, var(--cc) 90%, #fff), var(--cc)); }
+  .B .tab.active::before { background: #fff; opacity: .7; }
+  .B .tab.active .x { color: #061020; }
+  .B .tab.dirty .name::after { content: ' +'; color: var(--yellow); }
+  .B .tab.active.dirty .name::after { color: #061020; }
+
+  /* ===== C: CHIP FOLDER (compact) ========================================== */
+  .C .strip { height: 42px; align-items: center; padding: 0 8px; gap: 5px; }
+  .C .tab {
+    --cc: var(--std); --cd: var(--std-dark);
+    position: relative; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px; cursor: pointer;
+    background: #0d1a2c; border: 2px solid #22344c; border-radius: 2px; color: #fff;
+    box-shadow: inset 0 -3px 0 var(--cd);
+    transition: border-color .12s;
+  }
+  .C .tab .name { font-family: 'Pixelify Sans', sans-serif; font-size: 13px; max-width: 0; overflow: hidden; white-space: nowrap; transition: max-width .2s; }
+  .C .tab:hover .name, .C .tab.active .name { max-width: 180px; }
+  .C .tab:hover { border-color: var(--cd); }
+  .C .tab.active { border-color: var(--cc); box-shadow: inset 0 -3px 0 var(--cc), 0 0 10px color-mix(in srgb, var(--cc) 55%, transparent); }
+  .C .tab .pip { position: absolute; top: -2px; right: -2px; width: 6px; height: 6px; background: var(--pc); }
+  .C .tab.dirty .pip { background: #fff; animation: blink 1s steps(1) infinite; }
+  .C .cursor { /* selection cursor bracket that jumps to the active chip */
+    --y: var(--yellow);
+    position: absolute; pointer-events: none; transition: all .14s steps(3);
+    background:
+      linear-gradient(var(--y), var(--y)) top left / 9px 3px, linear-gradient(var(--y), var(--y)) top left / 3px 9px,
+      linear-gradient(var(--y), var(--y)) top right / 9px 3px, linear-gradient(var(--y), var(--y)) top right / 3px 9px,
+      linear-gradient(var(--y), var(--y)) bottom left / 9px 3px, linear-gradient(var(--y), var(--y)) bottom left / 3px 9px,
+      linear-gradient(var(--y), var(--y)) bottom right / 9px 3px, linear-gradient(var(--y), var(--y)) bottom right / 3px 9px;
+    background-repeat: no-repeat;
+    animation: blink 1.2s steps(1) infinite;
+  }
+  .C .strip { position: relative; }
+
+  /* chip-class color wiring */
+  .tab.cls-mega { --cc: var(--mega); --cd: var(--mega-dark); }
+  .tab.cls-giga { --cc: var(--giga); --cd: var(--giga-dark); }
+  @keyframes blink { 50% { opacity: .2; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BATTLE CHIP TABS</h1>
+  <div class="sub">Prototype: three styles for the editor's file tabs. Click tabs to select, ✕ to close. Nothing here touches the IDE.</div>
+
+  <div class="controls">
+    <button id="dirty">TOGGLE UNSAVED</button>
+    <button id="add">ADD TAB</button>
+    <button id="reset">RESET</button>
+  </div>
+
+  <div class="variant A">
+    <div class="v-head"><span class="v-name">A · CHIP CARDS</span><span class="v-desc">Each tab is a mini chip: picture window, name, line count as "damage", project-coloured edge, code letter in the corner.</span></div>
+    <div class="window"><div class="strip" data-v="A"></div><div class="code"></div></div>
+  </div>
+
+  <div class="variant B">
+    <div class="v-head"><span class="v-name">B · CHIP SLOTS</span><span class="v-desc">Slanted slots like a custom-screen row; the active tab fills with its chip-class colour.</span></div>
+    <div class="window"><div class="strip" data-v="B"></div><div class="code"></div></div>
+  </div>
+
+  <div class="variant C">
+    <div class="v-head"><span class="v-name">C · CHIP FOLDER</span><span class="v-desc">Compact icon chips; names show on hover/active; a yellow selector bracket jumps between them.</span></div>
+    <div class="window"><div class="strip" data-v="C"></div><div class="code"></div></div>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:var(--std)"></i>Standard chip = file</span>
+    <span><i style="background:var(--mega)"></i>Mega chip = diff</span>
+    <span><i style="background:var(--giga)"></i>Giga chip = app (Teams…)</span>
+    <span><i style="background:#3ee06e"></i><i style="background:#c77dff"></i>edge / notch = project colour</span>
+  </div>
+</div>
+
+<script>
+// 8x8 pixel icons per file type ('.' = empty, letters = palette)
+const PAL = { b: '#4fc3ff', d: '#1a4c9a', y: '#ffd84a', o: '#b8860b', g: '#3ee06e', e: '#1d7a3c', p: '#ff6fb0', w: '#eaf8ff', r: '#ff5a5a', k: '#0a1424' };
+const ICONS = {
+  js:  ['yyyyyyyy','yyyyyyyy','yyykyykk','yyykykyy','yyykyykk','ykykyyyk','yykyykky','yyyyyyyy'],
+  jsx: ['..bbbb..','.b....b.','b.bbbb.b','bb.bb.bb','bb.bb.bb','b.bbbb.b','.b....b.','..bbbb..'],
+  css: ['dddddddd','dbbbbbbd','db......','db......','db......','db......','dbbbbbbd','dddddddd'],
+  md:  ['wwwwwww.','w.....ww','w.www..w','w.....ww','w.www..w','w......w','w.www..w','wwwwwwww'],
+  json:['.yy..yy.','y......y','y..yy..y','yy....yy','yy....yy','y..yy..y','y......y','.yy..yy.'],
+  diff:['..gg....','..gg....','gggggg..','..gg....','..gg....','........','rrrrrr..','........'],
+  app: ['pppppppp','p.pppp.p','pp.pp.pp','ppp..ppp','pppppppp','pwwwwwwp','pwwwwwwp','pppppppp'],
+};
+const iconCache = {};
+function iconURL(kind) {
+  if (iconCache[kind]) return iconCache[kind];
+  const rows = ICONS[kind] || ICONS.md, c = document.createElement('canvas');
+  c.width = c.height = 8; const x = c.getContext('2d');
+  rows.forEach((r, j) => [...r].forEach((ch, i) => { if (PAL[ch]) { x.fillStyle = PAL[ch]; x.fillRect(i, j, 1, 1); } }));
+  return (iconCache[kind] = c.toDataURL());
+}
+
+const PROJ = { 'pet-ide': '#3ee06e', Users: '#c77dff' };
+const START = [
+  { name: 'App.jsx', kind: 'jsx', proj: 'pet-ide', lines: 512 },
+  { name: 'styles.css', kind: 'css', proj: 'pet-ide', lines: 860 },
+  { name: 'index.js', kind: 'js', proj: 'pet-ide', lines: 340 },
+  { name: 'Δ TerminalPanel.jsx', kind: 'diff', cls: 'mega', proj: 'pet-ide', lines: 18 },
+  { name: 'notes.md', kind: 'md', proj: 'Users', lines: 42 },
+  { name: 'Teams', kind: 'app', cls: 'giga', proj: 'pet-ide' },
+];
+let tabs, active, extra = 0;
+function reset() { tabs = START.map((t) => ({ ...t, dirty: false })); active = 0; render(); }
+
+const CODE = [
+  ['<span class="k">import</span> { useEffect } <span class="k">from</span> <span class="s">\'react\'</span>;'],
+  [' '],
+  ['<span class="c">// Jack in!</span>'],
+  ['<span class="k">export default function</span> <span class="f">App</span>() {'],
+  ['  <span class="k">const</span> [chips, setChips] = useState([]);'],
+  ['  <span class="k">return</span> &lt;<span class="f">Navi</span> name=<span class="s">"MEGAMAN.EXE"</span> /&gt;;'],
+  ['}'],
+];
+
+function render() {
+  document.querySelectorAll('.strip').forEach((strip) => {
+    const v = strip.dataset.v;
+    strip.innerHTML = '';
+    tabs.forEach((t, i) => {
+      const el = document.createElement('div');
+      el.className = `tab ${i === active ? 'active' : ''} ${t.dirty ? 'dirty' : ''} ${t.cls ? 'cls-' + t.cls : ''}`;
+      el.style.setProperty('--pc', PROJ[t.proj]);
+      el.title = `${t.name} — ${t.proj}`;
+      const img = `<img class="icon" src="${iconURL(t.kind)}" alt="">`;
+      const x = `<span class="x" data-i="${i}">✕</span>`;
+      const letter = t.cls === 'giga' ? '★' : t.name.replace(/^Δ\s*/, '')[0].toUpperCase();
+      if (v === 'A') {
+        el.innerHTML = `<span class="proj"></span><span class="art">${img}</span>
+          <span class="meta"><span class="name">${t.name}</span>
+          <span class="stats">${t.lines != null ? `<span class="dmg">${t.lines}</span><span>LN</span>` : '<span class="dmg">APP</span>'}</span></span>
+          ${x}<span class="code-letter">${t.dirty ? '*' : letter}</span>`;
+      } else if (v === 'B') {
+        el.innerHTML = `${img}<span class="name">${t.name}</span>${x}`;
+      } else {
+        el.innerHTML = `${img}<span class="name">${t.name}</span><span class="pip"></span>`;
+      }
+      el.addEventListener('click', (e) => {
+        if (e.target.classList.contains('x')) { closeTab(+e.target.dataset.i); return; }
+        active = i; render();
+      });
+      el.addEventListener('auxclick', (e) => e.button === 1 && closeTab(i));
+      strip.appendChild(el);
+    });
+    if (v === 'C') {
+      const cur = document.createElement('div'); cur.className = 'cursor'; strip.appendChild(cur);
+      requestAnimationFrame(() => {
+        const a = strip.querySelector('.tab.active'); if (!a) return;
+        Object.assign(cur.style, { left: a.offsetLeft - 4 + 'px', top: a.offsetTop - 4 + 'px', width: a.offsetWidth + 8 + 'px', height: a.offsetHeight + 8 + 'px' });
+      });
+    }
+  });
+  const t = tabs[active];
+  document.querySelectorAll('.code').forEach((c) => {
+    c.innerHTML = t ? CODE.map((l, i) => `<div data-n="${i + 1}">${i === 2 ? `<span class="c">// ${t.name} · ${t.proj}</span>` : l[0]}</div>`).join('')
+                    : '<div data-n=""><span class="c">  no tabs open</span></div>';
+  });
+}
+function closeTab(i) { tabs.splice(i, 1); if (active >= tabs.length) active = tabs.length - 1; else if (i < active) active--; render(); }
+document.getElementById('dirty').onclick = () => { if (tabs[active]) { tabs[active].dirty = !tabs[active].dirty; render(); } };
+document.getElementById('add').onclick = () => {
+  const kinds = ['js', 'css', 'json', 'md'];
+  const k = kinds[extra % kinds.length];
+  tabs.push({ name: `chip${++extra}.${k}`, kind: k, proj: extra % 2 ? 'Users' : 'pet-ide', lines: 10 + extra * 37 });
+  active = tabs.length - 1; render();
+};
+document.getElementById('reset').onclick = reset;
+reset();
+</script>
+</body>
+</html>

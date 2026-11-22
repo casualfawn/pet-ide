@@ -7,6 +7,8 @@ import TopBar from './components/TopBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import EditorArea from './components/EditorArea.jsx';
 import TerminalPanel from './components/TerminalPanel.jsx';
+import BootScreen from './components/BootScreen.jsx';
+import CyberBackground from './components/CyberBackground.jsx';
 
 let notifSeq = 0;
 
@@ -21,6 +23,17 @@ export default function App() {
   const [termOpen, setTermOpen] = useState(false);
   const [focusProject, setFocusProject] = useState(null);
   const [home, setHome] = useState('');
+
+  // ---- look & feel toggles (View menu) ----------------------------------
+  const [bootAnim, setBootAnim] = useState(() => loadLocal('pet.bootAnim', true));
+  const [animBg, setAnimBg] = useState(() => loadLocal('pet.animBg', true));
+  const [pixelFont, setPixelFont] = useState(() => loadLocal('pet.pixelFont', true));
+  const [booting, setBooting] = useState(bootAnim);
+  useEffect(() => saveLocal('pet.bootAnim', bootAnim), [bootAnim]);
+  useEffect(() => saveLocal('pet.animBg', animBg), [animBg]);
+  useEffect(() => saveLocal('pet.pixelFont', pixelFont), [pixelFont]);
+  useEffect(() => document.body.classList.toggle('pixel-ui', pixelFont), [pixelFont]);
+  const endBoot = useCallback(() => setBooting(false), []);
 
   // ---- notifications ----------------------------------------------------
   // action (optional): what clicking the entry in the PET log does, e.g. { type: 'teams', convId }
@@ -58,18 +71,32 @@ export default function App() {
   }, [notify]);
 
   // ---- workspace ----------------------------------------------------------
+  // Last project list known to be on disk — we only write when the list really changes, so simply
+  // loading the page (possibly in several windows at once) never rewrites workspace.json.
+  const savedWorkspace = useRef(null);
   useEffect(() => {
-    api.getWorkspace().then((ws) => {
-      // Normalize older entries saved with forward slashes (e.g. "C:/Users").
-      const win = navigator.userAgent.includes('Windows');
-      setProjects((ws.projects || []).map((p) => (win ? { ...p, path: p.path.replace(/\//g, '\\') } : p)));
-      setWorkspaceLoaded(true);
-    });
+    api
+      .getWorkspace()
+      .then((ws) => {
+        // Normalize older entries saved with forward slashes (e.g. "C:/Users").
+        const win = navigator.userAgent.includes('Windows');
+        const loaded = (ws.projects || []).map((p) => (win ? { ...p, path: p.path.replace(/\//g, '\\') } : p));
+        savedWorkspace.current = JSON.stringify(ws.projects || []);
+        setProjects(loaded);
+        setWorkspaceLoaded(true);
+      })
+      .catch((e) => notify('error', 'Could not load workspace', `${e.message}\nNothing will be saved until this is fixed.`));
     api.info().then((i) => setHome(i.home)).catch(() => {});
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
-    if (workspaceLoaded) api.saveWorkspace({ projects }).catch((e) => notify('error', 'Could not save workspace', e.message));
+    if (!workspaceLoaded) return;
+    const json = JSON.stringify(projects);
+    if (json === savedWorkspace.current) return;
+    api
+      .saveWorkspace({ projects })
+      .then(() => (savedWorkspace.current = json))
+      .catch((e) => notify('error', 'Could not save workspace', e.message));
   }, [projects, workspaceLoaded, notify]);
 
   const addProject = useCallback(
@@ -181,7 +208,7 @@ export default function App() {
   // ---- Alt shortcuts (ignored while typing in the terminal; shells use Alt keys) ----
   //   Alt+A / Alt+D   previous / next tab (wraps)
   //   Alt+W           close current tab
-  //   Alt+1 / 2 / 3   Teams / Calendar / Outlook
+  //   Alt+1 / 2 / 3   Outlook / Calendar / Teams
   //   Alt+Q / Alt+E   emphasize previous / next workspace project (expand it, collapse the last)
   const shortcutRef = useRef({});
   useEffect(() => {
@@ -249,9 +276,9 @@ export default function App() {
     KeyA: () => switchTab(-1),
     KeyD: () => switchTab(1),
     KeyW: () => activePath && closeTab(activePath),
-    Digit1: () => openApp('teams'),
+    Digit1: () => openApp('outlook'),
     Digit2: () => openApp('calendar'),
-    Digit3: () => openApp('outlook'),
+    Digit3: () => openApp('teams'),
     KeyQ: () => emphasizeProject(-1),
     KeyE: () => emphasizeProject(1),
   };
@@ -356,9 +383,13 @@ export default function App() {
     {
       label: 'View',
       items: [
-        { label: 'Show Terminal', shortcut: 'Ctrl+`', action: () => setTermOpen(true) },
+        { label: 'Show Terminal', shortcut: 'Alt+T', action: () => setTermOpen(true) },
         { label: 'Sidebar', shortcut: 'Ctrl+B', checked: !sidebarHidden, action: () => setSidebarHidden((h) => !h) },
         { label: 'Focus Mode', checked: !!commandsRef.current.focusMode, action: cmd('toggleFocus') },
+        { separator: true },
+        { label: 'Animated Background', checked: animBg, action: () => setAnimBg((v) => !v) },
+        { label: 'Pixel Font (menu & sidebar)', checked: pixelFont, action: () => setPixelFont((v) => !v) },
+        { label: 'Jack-In Boot Screen', checked: bootAnim, action: () => setBootAnim((v) => !v) },
         { separator: true },
         { label: 'Zoom In', action: cmd('zoom', 1) },
         { label: 'Zoom Out', action: cmd('zoom', -1) },
@@ -386,9 +417,9 @@ export default function App() {
     {
       label: 'Apps',
       items: [
-        { label: 'Teams', shortcut: 'Alt+1', action: () => openApp('teams') },
+        { label: 'Outlook', shortcut: 'Alt+1', action: () => openApp('outlook') },
         { label: 'Calendar', shortcut: 'Alt+2', action: () => openApp('calendar') },
-        { label: 'Outlook', shortcut: 'Alt+3', action: () => openApp('outlook') },
+        { label: 'Teams', shortcut: 'Alt+3', action: () => openApp('teams') },
         { label: 'Gmail', action: () => openApp('gmail') },
       ],
     },
@@ -396,6 +427,7 @@ export default function App() {
       label: 'Help',
       items: [
         { label: 'Keyboard Shortcuts', action: () => setModal('shortcuts') },
+        { label: 'Replay Jack-In', action: () => setBooting(true) },
         { label: 'About PET IDE', action: () => setModal('about') },
       ],
     },
@@ -430,6 +462,9 @@ export default function App() {
   };
 
   return (
+    <>
+    {animBg && <CyberBackground />}
+    {booting && <BootScreen onDone={endBoot} />}
     <div className="shell">
       <TopBar
         status={status}
@@ -496,5 +531,6 @@ export default function App() {
       {modal === 'shortcuts' && <ShortcutsModal onClose={() => setModal(null)} />}
       {modal === 'about' && <AboutModal onClose={() => setModal(null)} />}
     </div>
+    </>
   );
 }

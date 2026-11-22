@@ -67,9 +67,9 @@ export function ShortcutsModal({ onClose }) {
   const groups = [
     ['Files', [['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save all'], ['Alt+W', 'Close tab']]],
     ['Navigation', [['Alt+A / Alt+D', 'Previous / next tab'], ['Alt+Q / Alt+E', 'Previous / next project'], ['Ctrl+G', 'Go to line']]],
-    ['View', [['Ctrl+`', 'Toggle terminal'], ['Ctrl+B', 'Toggle sidebar'], ['F1', 'Command palette']]],
+    ['View', [['Alt+T / Ctrl+`', 'Toggle terminal (back to your cursor)'], ['Ctrl+B', 'Toggle sidebar'], ['F1', 'Command palette']]],
     ['Editing', [['Ctrl+F', 'Find'], ['Ctrl+H', 'Replace'], ['Ctrl+/', 'Toggle comment'], ['Shift+Alt+F', 'Format document']]],
-    ['Apps', [['Alt+1', 'Teams'], ['Alt+2', 'Calendar'], ['Alt+3', 'Outlook']]],
+    ['Apps', [['Alt+1', 'Outlook'], ['Alt+2', 'Calendar'], ['Alt+3', 'Teams']]],
   ];
   return (
     <ModalFrame title="KEYBOARD SHORTCUTS" onClose={onClose} wide>

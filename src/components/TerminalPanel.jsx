@@ -57,7 +57,7 @@ function TerminalView({ cwd, visible, onTitle }) {
         return false;
       }
       if (k === 'v') return false;
-      if (k === '`') return false; // let the panel toggle shortcut through
+      if (k === '`') return false; // let the panel toggle shortcuts through
       return true;
     });
 
@@ -144,13 +144,27 @@ export default function TerminalPanel({ open, setOpen, cwd }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // Ctrl+` toggles the panel.
+  // Alt+T / Ctrl+` toggle the panel from the keyboard. Opening remembers what had focus
+  // (e.g. the editor, with its caret); closing hands focus back so you keep typing where you were.
+  const openRef = useRef(open);
+  openRef.current = open;
+  const returnFocus = useRef(null);
   useEffect(() => {
     const onKey = (e) => {
-      if (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')) {
-        e.preventDefault();
-        e.stopPropagation();
-        setOpen((o) => !o);
+      const ctrlTick = e.ctrlKey && !e.altKey && (e.key === '`' || e.code === 'Backquote');
+      const altT = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyT';
+      if (!ctrlTick && !altT) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!openRef.current) {
+        const a = document.activeElement;
+        returnFocus.current = a && a !== document.body && !panelRef.current?.contains(a) ? a : null;
+        setOpen(true);
+      } else {
+        setOpen(false);
+        const el = returnFocus.current;
+        returnFocus.current = null;
+        requestAnimationFrame(() => el?.isConnected && el.focus({ preventScroll: true }));
       }
     };
     window.addEventListener('keydown', onKey, true);
@@ -183,7 +197,7 @@ export default function TerminalPanel({ open, setOpen, cwd }) {
 
   return (
     <>
-      <button className="terminal-strip" onClick={() => setOpen(true)} title="Open terminal (Ctrl+`)">
+      <button className="terminal-strip" onClick={() => setOpen(true)} title="Open terminal (Alt+T)">
         <span className="prompt-glyph">&gt;_</span>
         <span>TERMINAL</span>
         {terms.length > 0 && <span className="strip-count">{terms.length} session{terms.length > 1 ? 's' : ''}</span>}

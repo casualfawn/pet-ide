@@ -421,8 +421,8 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
           <div className="editor-empty">
             <div className="editor-empty-title">PET IDE</div>
             <div>Open a file from the workspace to start editing.</div>
-            <div className="keys">Ctrl+S save · Ctrl+` terminal · Alt+A / Alt+D switch tabs · Alt+W close tab</div>
-            <div className="keys">Alt+1 Teams · Alt+2 Calendar · Alt+3 Outlook · Alt+Q / Alt+E switch project</div>
+            <div className="keys">Ctrl+S save · Alt+T terminal · Alt+A / Alt+D switch tabs · Alt+W close tab</div>
+            <div className="keys">Alt+1 Outlook · Alt+2 Calendar · Alt+3 Teams · Alt+Q / Alt+E switch project</div>
           </div>
         )}
         {activePath && placeholder && <div className="editor-empty">{placeholder}</div>}

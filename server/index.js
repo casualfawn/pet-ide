@@ -110,17 +110,35 @@ app.post('/api/fs/create', async (req, res) => {
 });
 
 // ---- workspace persistence ---------------------------------------------------
+// Missing file = fresh workspace. Unreadable/corrupt file = error (never pretend it's empty,
+// or the client would save the empty list back and wipe the real one).
 app.get('/api/workspace', async (_req, res) => {
+  let raw;
   try {
-    res.json(JSON.parse(await fs.readFile(WORKSPACE_FILE, 'utf8')));
+    raw = await fs.readFile(WORKSPACE_FILE, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return res.json({ projects: [] });
+    throw e;
+  }
+  try {
+    res.json(JSON.parse(raw));
   } catch {
-    res.json({ projects: [] });
+    res.status(500).json({ error: 'workspace.json is unreadable — not loading it, so it is not overwritten' });
   }
 });
 
+// Atomic save (temp file + rename) so a concurrent read never sees a half-written file.
+// The previous version is kept as workspace.json.bak.
 app.put('/api/workspace', async (req, res) => {
+  const body = req.body;
+  if (!body || !Array.isArray(body.projects)) return res.status(400).json({ error: 'projects array required' });
   await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(WORKSPACE_FILE, JSON.stringify(req.body ?? { projects: [] }, null, 2));
+  const tmp = `${WORKSPACE_FILE}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(body, null, 2));
+  try {
+    await fs.copyFile(WORKSPACE_FILE, `${WORKSPACE_FILE}.bak`);
+  } catch { /* first save: nothing to back up */ }
+  await fs.rename(tmp, WORKSPACE_FILE);
   res.json({ ok: true });
 });
 
