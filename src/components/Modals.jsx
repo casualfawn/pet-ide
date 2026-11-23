@@ -66,7 +66,8 @@ export function PromptModal({ title, label, placeholder, hint, onSubmit, onClose
 export function ShortcutsModal({ onClose }) {
   const groups = [
     ['Files', [['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save all'], ['Alt+W', 'Close tab']]],
-    ['Navigation', [['Alt+A / Alt+D', 'Previous / next tab'], ['Alt+Q / Alt+E', 'Previous / next project'], ['Ctrl+G', 'Go to line']]],
+    ['Navigation', [['Alt+O', 'Open file (name:line jumps)'], ['Alt+F', 'Search in files'], ['Alt+A / Alt+D', 'Previous / next tab'], ['Alt+Q / Alt+E', 'Previous / next project'], ['Ctrl+G', 'Go to line']]],
+    ['Code', [['F12', 'Go to definition'], ['Alt+F12', 'Peek definition'], ['Shift+F12', 'Find references'], ['F2', 'Rename symbol'], ['F8', 'Next problem'], ['Ctrl+Space', 'Suggestions']]],
     ['View', [['Alt+T / Ctrl+`', 'Toggle terminal (back to your cursor)'], ['Ctrl+B', 'Toggle sidebar'], ['F1', 'Command palette']]],
     ['Editing', [['Ctrl+F', 'Find'], ['Ctrl+H', 'Replace'], ['Ctrl+/', 'Toggle comment'], ['Shift+Alt+F', 'Format document']]],
     ['Apps', [['Alt+1', 'Outlook'], ['Alt+2', 'Calendar'], ['Alt+3', 'Teams']]],

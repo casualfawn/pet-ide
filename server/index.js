@@ -1,4 +1,4 @@
-// PET IDE backend: filesystem API, workspace persistence, real PTY terminals,
+f// PET IDE backend: filesystem API, workspace persistence, real PTY terminals,
 // and a notification/event channel. Binds to localhost only.
 import express from 'express';
 import http from 'node:http';
@@ -10,6 +10,7 @@ import fsSync from 'node:fs';
 import { spawn, spawnSync, execFile } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import pty from '@lydell/node-pty';
+import { listFiles, search, loadTsProject, lint } from './code.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -33,7 +34,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '50mb' }));
-
+// pausse 
 const absPath = (p) => {
   const s = String(p || '');
   if (!s || !path.isAbsolute(s)) {
@@ -222,6 +223,32 @@ app.get('/api/git/show', async (req, res) => {
     res.json({ content: await git(top, ['show', `HEAD:${rel}`]) });
   } catch {
     res.json({ content: '' }); // new/untracked file, or no commits yet
+  }
+});
+
+// ---- code intelligence: quick open, search, TypeScript projects, ESLint -----------
+app.get('/api/code/files', async (req, res) => {
+  const root = absPath(req.query.root);
+  const { files, truncated } = await listFiles(root, git);
+  res.json({ root, files, truncated });
+});
+app.post('/api/code/search', async (req, res) => {
+  const { query, regex, caseSensitive, wholeWord, include } = req.body || {};
+  const roots = (Array.isArray(req.body?.roots) ? req.body.roots : []).map(absPath);
+  if (!query || !roots.length) return res.status(400).json({ error: 'query and roots required' });
+  res.json(await search({ roots, query: String(query), regex: !!regex, caseSensitive: !!caseSensitive, wholeWord: !!wholeWord, include: include ? String(include) : '' }, git));
+});
+app.get('/api/code/tsproject', async (req, res) => {
+  res.json(await loadTsProject(absPath(req.query.root), git));
+});
+app.post('/api/code/lint', async (req, res) => {
+  const root = absPath(req.body?.root);
+  const file = absPath(req.body?.file);
+  if (typeof req.body?.text !== 'string') return res.status(400).json({ error: 'text required' });
+  try {
+    res.json(await lint({ root, file, text: req.body.text }));
+  } catch (e) {
+    res.json({ source: null, error: e.message, messages: [] });
   }
 });
 

@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import monaco from '../monaco.js';
 import { api, appName, isAppKey, isDiffKey, loadLocal, projectColor, saveLocal } from '../api.js';
+import { fileSaved, languageFor, uriToPath } from '../langservice.js';
 import TeamsView from './TeamsView.jsx';
+
+const LINTABLE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/i;
+
+// Files changed by a cross-file action (e.g. rename symbol) while not open in a tab.
+// Their models carry the unsaved change; when the tab opens it must show as dirty.
+const backgroundEdited = new Set();
 
 const APP_LABELS = { teams: 'Teams', outlook: 'Outlook', gmail: 'Gmail', calendar: 'Calendar' };
 
@@ -13,7 +20,10 @@ let diffSeq = 0;
 
 // One Monaco editor instance; one model per open file (keeps undo history per tab).
 // Diff tabs ("diff::<path>") use a separate Monaco diff editor: HEAD on the left, working tree on the right.
-export default function EditorArea({ tabs, activePath, reloadToken, onActivate, onClose, onDirty, onSaved, notify, commandsRef }) {
+export default function EditorArea({
+  tabs, activePath, reloadToken, onActivate, onClose, onDirty, onSaved, notify, commandsRef,
+  reveal, onOpenAt, onBackgroundEdit, lintRoot, lintEnabled,
+}) {
   const hostRef = useRef(null);
   const editorRef = useRef(null);
   const diffHostRef = useRef(null);
@@ -30,7 +40,7 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
   const diffs = useRef(new Map()); // diff key -> { original, modified }
   const shownPath = useRef(null);
   const props = useRef({});
-  props.current = { onDirty, onSaved, notify, activePath, tabs };
+  props.current = { onDirty, onSaved, notify, activePath, tabs, onOpenAt, onBackgroundEdit, lintRoot, lintEnabled };
   const [placeholder, setPlaceholder] = useState(null); // message shown instead of the editor
 
   // Editor zoom (font size), shared by the code editor and the diff view.
@@ -48,8 +58,11 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
     const version = f.model.getAlternativeVersionId();
     if (version === f.savedVersion) return true;
     try {
-      await api.write(path, f.model.getValue());
+      const content = f.model.getValue();
+      await api.write(path, content);
       f.savedVersion = version;
+      backgroundEdited.delete(path);
+      fileSaved(path, content);
       props.current.onDirty(path, f.model.getAlternativeVersionId() !== f.savedVersion);
       props.current.onSaved?.(path);
       return true;
@@ -60,6 +73,46 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
   };
   const saveFileRef = useRef(saveFile);
   saveFileRef.current = saveFile;
+
+  // ---- ESLint: markers on open + as you type (debounced) ----------------------------
+  const lintTimers = useRef(new Map());
+  const lintNow = (path, model) => {
+    const { lintRoot: rootOf, lintEnabled: enabled } = props.current;
+    if (model.isDisposed()) return;
+    if (!enabled || !LINTABLE.test(path)) return monaco.editor.setModelMarkers(model, 'eslint', []);
+    const root = rootOf?.(path);
+    if (!root) return;
+    const version = model.getVersionId();
+    api
+      .lint(root, path, model.getValue())
+      .then((r) => {
+        if (model.isDisposed() || model.getVersionId() !== version) return; // stale; a newer run follows
+        monaco.editor.setModelMarkers(
+          model,
+          'eslint',
+          (r.messages || []).map((m) => ({
+            severity: m.severity === 2 ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+            message: m.message,
+            source: r.source === 'project' ? 'eslint' : 'eslint (built-in)',
+            code: m.ruleId || undefined,
+            startLineNumber: m.line,
+            startColumn: m.column,
+            endLineNumber: m.endLine ?? m.line,
+            endColumn: m.endColumn ?? m.column + 1,
+          })),
+        );
+      })
+      .catch(() => {});
+  };
+  const lintSoon = (path, model, ms = 600) => {
+    clearTimeout(lintTimers.current.get(path));
+    lintTimers.current.set(path, setTimeout(() => lintNow(path, model), ms));
+  };
+  // Toggling ESLint (View menu) re-lints / clears every open file.
+  useEffect(() => {
+    for (const [p, f] of files.current) lintNow(p, f.model);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lintEnabled]);
 
   useEffect(() => {
     const editor = monaco.editor.create(hostRef.current, {
@@ -91,7 +144,33 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
     };
     window.addEventListener('keydown', onKey, true);
 
+    // Go to definition / references / peek into another file → open it in a tab at that spot.
+    const opener = monaco.editor.registerEditorOpener({
+      openCodeEditor(_source, resource, selectionOrPosition) {
+        if (resource.scheme !== 'file') return false;
+        props.current.onOpenAt?.(uriToPath(resource), selectionOrPosition);
+        return true;
+      },
+    });
+
+    // A file:// model that isn't one of our tabs got edited (rename symbol across files):
+    // open it as a dirty tab so the change is visible and can be saved.
+    const watchModel = (model) => {
+      if (model.uri.scheme !== 'file') return;
+      model.onDidChangeContent(() => {
+        const path = uriToPath(model.uri);
+        if (files.current.get(path)?.model === model) return;
+        backgroundEdited.add(path);
+        props.current.onBackgroundEdit?.(path);
+      });
+    };
+    monaco.editor.getModels().forEach(watchModel);
+    const created = monaco.editor.onDidCreateModel(watchModel);
+
     return () => {
+      opener.dispose();
+      created.dispose();
+      for (const t of lintTimers.current.values()) clearTimeout(t);
       window.removeEventListener('keydown', onKey, true);
       // Clear refs too: on hot reload this component remounts and must not reuse disposed editors.
       editor.dispose();
@@ -229,12 +308,30 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
         }
         if (files.current.has(activePath)) return show(files.current.get(activePath));
         const uri = monaco.Uri.file(activePath);
-        const model = monaco.editor.getModel(uri) || monaco.editor.createModel(r.content, undefined, uri);
-        const f = { model, savedVersion: model.getAlternativeVersionId(), viewState: null };
         const path = activePath;
-        model.onDidChangeContent(() => props.current.onDirty(path, model.getAlternativeVersionId() !== f.savedVersion));
+        // A model may already exist: the TS engine creates one when you peek/go to a definition
+        // in a file that isn't open. Reuse it (one model per URI), fixing its language.
+        const existingModel = monaco.editor.getModel(uri);
+        const model = existingModel || monaco.editor.createModel(r.content, undefined, uri);
+        const lang = languageFor(path);
+        if (existingModel && lang && model.getLanguageId() !== lang) monaco.editor.setModelLanguage(model, lang);
+        const f = { model, savedVersion: model.getAlternativeVersionId(), viewState: null };
         files.current.set(path, f);
+        if (existingModel && model.getValue() !== r.content) {
+          if (backgroundEdited.has(path)) {
+            f.savedVersion = -1; // keep the unsaved cross-file edit → tab shows dirty
+          } else {
+            model.setValue(r.content); // stale copy → disk wins
+            f.savedVersion = model.getAlternativeVersionId();
+          }
+        }
+        model.onDidChangeContent(() => {
+          props.current.onDirty(path, model.getAlternativeVersionId() !== f.savedVersion);
+          lintSoon(path, model);
+        });
+        if (f.savedVersion === -1) props.current.onDirty(path, true);
         show(f);
+        lintNow(path, model);
       })
       .catch((e) => !cancelled && setPlaceholder(`Could not open file: ${e.message}`));
 
@@ -242,6 +339,30 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
       cancelled = true;
     };
   }, [activePath, reloadToken]);
+
+  // ---- jump to a position (search result, go to definition, Alt+O :line) ----------------
+  const revealDone = useRef(0);
+  useEffect(() => {
+    const ed = editorRef.current;
+    if (!reveal || reveal.t === revealDone.current || !ed) return;
+    if (shownPath.current !== reveal.path || ed.getModel() !== files.current.get(reveal.path)?.model) return; // not loaded yet
+    revealDone.current = reveal.t;
+    const s = reveal.selection;
+    const range = s
+      ? {
+          startLineNumber: s.startLineNumber ?? s.lineNumber,
+          startColumn: s.startColumn ?? s.column ?? 1,
+          endLineNumber: s.endLineNumber ?? s.lineNumber ?? s.startLineNumber,
+          endColumn: s.endColumn ?? s.column ?? s.startColumn ?? 1,
+        }
+      : null;
+    if (!range) return;
+    requestAnimationFrame(() => {
+      ed.setSelection(range);
+      ed.revealRangeInCenterIfOutsideViewport(range, 0);
+      ed.focus();
+    });
+  });
 
   // ---- expanded diff overlay -------------------------------------------------
   // Move the diff editor's node into the overlay (or back) whenever the mode changes.
@@ -275,8 +396,10 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
     for (const [path, f] of files.current) {
       if (!open.has(path)) {
         if (shownPath.current === path) shownPath.current = null;
+        clearTimeout(lintTimers.current.get(path));
         f.model.dispose();
         files.current.delete(path);
+        backgroundEdited.delete(path); // closed without saving → change discarded
       }
     }
     for (const [key, d] of diffs.current) {
@@ -309,6 +432,14 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
         if (action) action.run();
         else ed.trigger('menu', id, null);
       },
+      // Selected text in the code editor (single line only), e.g. to seed Alt+F.
+      getSelectionText: () => {
+        const ed = editorRef.current;
+        const sel = mainVisible && ed?.getSelection();
+        if (!sel || sel.isEmpty() || sel.startLineNumber !== sel.endLineNumber) return '';
+        return ed.getModel().getValueInRange(sel);
+      },
+      focusEditor: () => mainVisible && editorRef.current?.focus(),
       fontSize,
       zoom: (d) => setFontSize((s) => Math.max(8, Math.min(24, s + d))),
       zoomReset: () => setFontSize(EDITOR_FONT_SIZE),
@@ -421,6 +552,7 @@ export default function EditorArea({ tabs, activePath, reloadToken, onActivate, 
           <div className="editor-empty">
             <div className="editor-empty-title">PET IDE</div>
             <div>Open a file from the workspace to start editing.</div>
+            <div className="keys">Alt+O open file · Alt+F search · F12 go to definition</div>
             <div className="keys">Ctrl+S save · Alt+T terminal · Alt+A / Alt+D switch tabs · Alt+W close tab</div>
             <div className="keys">Alt+1 Outlook · Alt+2 Calendar · Alt+3 Teams · Alt+Q / Alt+E switch project</div>
           </div>

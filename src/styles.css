@@ -154,6 +154,35 @@ button:disabled { opacity: 0.6; cursor: default; }
 .pet-btn:active .pet-icon-stack { transform: scale(0.96); }
 .pet-btn.has-unread .pet-icon-stack { filter: drop-shadow(0 0 5px var(--accent)); }
 
+/* ---- PET icon v2 (trial): 7-frame strip, 108x57 px per cell, PET body 48px tall at y=8, shown with the
+   PET body 46px tall (--u = screen px per sheet px). Only the PET + navi head take up layout width, so the project
+   bars sit just past the head (as far left as they can go without being hidden); the signal waves draw
+   over them. During an alert the frames step hard (no blending) so the PET hops around: eye-catching. */
+.pet-icon-stack:has(.pet2) { --u: calc(46px / 48); width: calc(var(--u) * 78); height: calc(var(--u) * 49); }
+.pet-wrap:has(.pet2) { z-index: 3; } /* waves above the project bars */
+.pet2 {
+  position: relative; display: block;
+  width: calc(var(--u) * 108); height: calc(var(--u) * 57);
+  margin-top: calc(var(--u) * -8); /* waves poke above; keep the PET body where the old icon sat */
+  /* Smooth, not pixelated: at a non-whole scale pixelated rendering drops pixel rows/columns. */
+}
+.pet2-layer {
+  position: absolute; inset: 0;
+  background-repeat: no-repeat;
+  background-size: calc(var(--u) * 864) calc(var(--u) * 57); /* 7 alert frames + 1 hover frame */
+  background-position-y: 0;
+}
+/* Hover: cell 7 = the idle frame with only its screen recoloured green, so nothing else moves. */
+.pet-btn:not(.signal):hover .pet2-layer { background-position-x: calc(var(--u) * -756); }
+.pet-btn.signal .pet2-layer { animation: pet2-signal 1.05s steps(7) infinite; } /* 150ms per frame */
+@keyframes pet2-signal {
+  from { background-position-x: 0; }
+  to { background-position-x: calc(var(--u) * -756); }
+}
+.pet-btn.signal .pet-icon-stack:has(.pet2) { animation: none; filter: none; } /* waves are in the sheet; no extra glow */
+/* Badge on the PET body's top-right corner (the head and waves fill the right side). */
+.pet-btn:has(.pet2) .badge,
+.pet-btn.signal:has(.pet2) .badge { top: -6px; bottom: auto; right: auto; left: calc(var(--pet-h) * 0.62); }
 /* ---- PET incoming-signal alert (orange) --------------------------------- */
 :root { --signal: #ff8c1a; }
 .pet-btn.signal .pet-icon-stack { animation: pet-signal-glow 0.8s steps(1, end) infinite; }
@@ -214,9 +243,22 @@ button:disabled { opacity: 0.6; cursor: default; }
 .pet-item-msg { color: var(--muted); white-space: pre-wrap; word-break: break-all; margin-top: 2px; }
 .pet-item-time { color: var(--muted); font-size: 11px; margin-top: 3px; }
 
+/* ---- custom gauge (top bar; trial) ----------------------------------------------------------------
+   Sprite gauge (CustomGauge.jsx): empty frame + a green bar growing in its window; full = the sheet's
+   3-frame animation. Floats between the PET and the background's tower, level with the PET. */
+.topbar { position: relative; }
+.cg {
+  position: absolute; left: 256px; top: 50%; transform: translateY(calc(-50% + 2px)); /* just after the PET */
+  padding: 0; background: none; border: none; cursor: default;
+}
+.cg:hover:not(:disabled) { border: none; }
+.cg-sprite { position: absolute; inset: 0; background-repeat: no-repeat; background-size: 1204px 21px; image-rendering: pixelated; }
+.cg-fill { position: absolute; }
+.cg-full { cursor: pointer; }
 .project-bars { display: flex; gap: 4px; align-items: center; flex-wrap: nowrap; overflow: hidden; }
 .project-bar {
-  width: 26px; height: 12px; padding: 0;
+  width: 40px; height: 12px; padding: 0;
+  transform: translateY(4px); /* line up with the PET icon */
   background: var(--green); border: 1px solid #1d8a42; border-radius: 1px;
 }
 .project-bar:hover { filter: brightness(1.25); border-color: #fff; }
@@ -456,6 +498,15 @@ button:disabled { opacity: 0.6; cursor: default; }
 .tab-close-sm:hover { color: var(--red); }
 .terminal-body { flex: 1; min-height: 0; position: relative; padding: 4px 0 0 8px; }
 .xterm-host { width: 100%; height: 100%; }
+
+/* Navi sprite: bottom-left of the expanded terminal, decorative only (clicks pass through). */
+.navi-sprite {
+  position: absolute; left: calc(6px + 6%); bottom: calc(7px + 6%); z-index: 3;
+  pointer-events: none;
+}
+/* Pure frame swaps (sequenced in NaviSprite.jsx), no motion or fading. */
+.navi-frames { background-repeat: no-repeat; background-position-y: 0; }
+.navi-bomb { position: absolute; background-repeat: no-repeat; background-position-y: 0; }
 /* xterm.css paints its viewport solid #000; clear it so --term-bg shows through. */
 .terminal-panel .xterm,
 .terminal-panel .xterm-viewport,
@@ -479,13 +530,15 @@ button:disabled { opacity: 0.6; cursor: default; }
   margin-bottom: calc(var(--menubar-gap-below) - 10px); /* .shell's 10px row gap → this value */
   flex: none; position: relative; z-index: 25; isolation: isolate;
   display: flex; align-items: center;
-  height: 30px; padding: 0 calc(var(--mb-cut) + 4px);
+  height: 30px; padding: 0 18px 0 calc(var(--mb-cut) + 4px); /* right: the project tag sits near the slanted end */
   font-family: 'Orbitron', 'Segoe UI', sans-serif;
 }
 .menubar::before,
 .menubar::after {
   content: ''; position: absolute; z-index: -1; pointer-events: none;
-  clip-path: polygon(var(--mb-cut) 0, calc(100% - var(--mb-cut)) 0, 100% 50%, calc(100% - var(--mb-cut)) 100%, var(--mb-cut) 100%, 0 50%);
+  /* Left end: arrow point. Right end: one slanted cut (top-right corner down to the bottom), the same
+     shape as the project/changes tag that sits at that end. */
+  clip-path: polygon(var(--mb-cut) 0, 100% 0, calc(100% - var(--mb-cut)) 100%, var(--mb-cut) 100%, 0 50%);
 }
 .menubar::before { inset: 0; background: linear-gradient(90deg, #4fc3ff, #2a7fff 40%, #2a7fff 60%, #4fc3ff); } /* edge */
 .menubar::after {
@@ -740,6 +793,85 @@ button:disabled { opacity: 0.6; cursor: default; }
 .tm-alert-tests .tm-chip:hover:not(:disabled) { background: rgba(255, 140, 26, 0.15); }
 .tm-demo-note { margin-top: 6px; color: var(--signal); font-size: 11px; }
 .tm-resync-overlay { position: absolute; inset: 0; z-index: 5; display: flex; background: rgba(6, 13, 26, 0.92); }
+
+/* ---- code intelligence indicator (menu bar) ------------------------------ */
+.mb-ts {
+  font-family: 'Cascadia Mono', Consolas, monospace; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;
+  color: #3178c6; background: #cfe3ff; padding: 0 4px; line-height: 13px; border-radius: 2px; cursor: default;
+}
+.mb-ts.loading { color: #cfe3ff; background: transparent; box-shadow: inset 0 0 0 1px #3178c6; animation: boot-blink 1s steps(1) infinite; }
+
+/* ---- sidebar views (explorer / search) ------------------------------------ */
+.sidebar-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.search-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.search-box { padding: 0 10px 8px; border-bottom: 1px solid var(--border); }
+.search-input-row { display: flex; align-items: center; gap: 2px; }
+.search-input {
+  flex: 1; min-width: 0; width: 100%; padding: 5px 7px; font: inherit; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; color: var(--text);
+  background: rgba(0, 0, 0, 0.55); border: 1px solid var(--border); border-radius: 3px; outline: none;
+}
+.search-input:focus { border-color: var(--accent); }
+.search-input.small { margin-top: 6px; font-size: 11px; padding: 3px 6px; }
+.search-opt {
+  flex: none; width: 24px; height: 24px; padding: 0; font-size: 11px; font-family: 'Cascadia Mono', Consolas, monospace;
+  background: transparent; border-color: transparent; color: var(--muted);
+}
+.search-opt.on { color: var(--accent); border-color: var(--accent); background: rgba(79, 195, 255, 0.15); }
+.search-scope { display: flex; gap: 4px; margin-top: 6px; }
+.search-chip { font-size: 9px; font-weight: 700; letter-spacing: 1px; padding: 2px 7px; background: transparent; color: var(--muted); }
+.search-chip.on { color: var(--accent); border-color: var(--accent); }
+.search-summary { margin-top: 6px; font-size: 11px; color: var(--muted); min-height: 14px; }
+.search-summary .error { color: var(--red); }
+.search-warn { color: var(--yellow); }
+.search-results { flex: 1; overflow: auto; padding-bottom: 20px; scrollbar-width: none; }
+.search-results::-webkit-scrollbar { display: none; }
+.sr-file-head {
+  display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 4px; cursor: pointer; user-select: none; white-space: nowrap;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--repo-color, transparent) 60%, transparent);
+}
+.sr-file-head:hover { background: rgba(79, 195, 255, 0.08); }
+.sr-name { flex: none; font-weight: 600; }
+.sr-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11px; }
+.sr-match {
+  display: flex; gap: 6px; padding: 1px 8px 1px 22px; cursor: pointer; white-space: nowrap; overflow: hidden;
+  font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; color: #a9c4e0; line-height: 18px;
+}
+.sr-match:hover { background: rgba(79, 195, 255, 0.08); }
+.sr-match.active { background: rgba(79, 195, 255, 0.2); color: #fff; }
+.sr-line { flex: none; min-width: 26px; text-align: right; color: #4c6a8c; }
+.sr-text { overflow: hidden; text-overflow: ellipsis; }
+.sr-text mark { background: rgba(255, 216, 74, 0.3); color: #fff; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 216, 74, 0.55); }
+
+/* ---- Ctrl+O quick open -------------------------------------------------- */
+.qo-backdrop { position: fixed; inset: 0; z-index: 1200; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: rgba(0, 4, 12, 0.45); }
+.qo {
+  width: min(640px, 92vw); max-height: 62vh; display: flex; flex-direction: column;
+  background: rgba(6, 16, 32, 0.97);
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  border-top: 3px solid var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(79, 195, 255, 0.45);
+  filter: drop-shadow(0 16px 30px rgba(0, 0, 0, 0.7));
+}
+.qo-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; border-bottom: 1px solid rgba(79, 195, 255, 0.25); }
+.qo-glyph { color: var(--accent); font-size: 11px; animation: boot-blink 1s steps(1) infinite; }
+.qo-input { flex: 1; min-width: 0; background: none; border: none; outline: none; color: #fff; font: 14px 'Cascadia Mono', Consolas, monospace; }
+.qo-input::placeholder { color: #4c6a8c; }
+.qo-note { font-size: 10px; color: var(--muted); font-family: 'Silkscreen', monospace; }
+.qo-list { flex: 1; overflow: auto; padding: 4px 0; scrollbar-width: none; }
+.qo-list::-webkit-scrollbar { display: none; }
+.qo-section { padding: 6px 14px 3px; font-family: 'Silkscreen', 'Orbitron', monospace; font-size: 9px; letter-spacing: 1px; color: var(--muted); }
+.qo-item { display: flex; align-items: center; gap: 8px; padding: 4px 14px; cursor: pointer; white-space: nowrap; }
+.qo-item.sel { background: linear-gradient(90deg, rgba(79, 195, 255, 0.28), rgba(79, 195, 255, 0.04)); box-shadow: inset 3px 0 0 var(--accent); }
+.qo-name { flex: none; color: #e6f4ff; }
+.qo-name b, .qo-dir b { color: var(--yellow); font-weight: 700; }
+.qo-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.qo-tag { font-family: 'Silkscreen', monospace; font-size: 8px; color: var(--green); border: 1px solid var(--green); padding: 0 3px; }
+.qo-proj { flex: none; font-size: 10px; color: var(--repo-color, var(--muted)); text-transform: uppercase; letter-spacing: 0.5px; }
+.qo-empty { padding: 14px; color: var(--muted); }
+.qo-foot { display: flex; justify-content: space-between; gap: 10px; padding: 5px 12px; border-top: 1px solid rgba(79, 195, 255, 0.2); font-size: 10px; color: #4c6a8c; }
+.qo-warn { color: var(--yellow); }
+body.pixel-ui .qo-name, body.pixel-ui .qo-dir, body.pixel-ui .sr-name, body.pixel-ui .sr-dir { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; }
+body.pixel-ui .qo-name { font-size: 14px; }
 
 /* ---- animated background (View ▸ Animated Background) ------------------- */
 .cyber-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }

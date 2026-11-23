@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { baseName, isInside, loadLocal, projectColor, saveLocal } from '../api.js';
+import NaviSprite from './NaviSprite.jsx';
 
 const THEME = {
   background: 'rgba(0, 0, 0, 0)', // panel's --term-bg shows through
@@ -113,6 +114,7 @@ export default function TerminalPanel({ open, setOpen, cwd }) {
   const [active, setActive] = useState(null);
   const [height, setHeight] = useState(() => loadLocal('pet.termHeight', 320));
   const panelRef = useRef(null);
+  const [fire, setFire] = useState(0);
 
   useEffect(() => saveLocal('pet.termHeight', height), [height]);
 
@@ -203,7 +205,13 @@ export default function TerminalPanel({ open, setOpen, cwd }) {
         {terms.length > 0 && <span className="strip-count">{terms.length} session{terms.length > 1 ? 's' : ''}</span>}
       </button>
 
-      <div ref={panelRef} className="terminal-panel" style={{ height, display: open ? 'flex' : 'none' }}>
+      <div
+        ref={panelRef}
+        className="terminal-panel"
+        style={{ height, display: open ? 'flex' : 'none' }}
+        // Enter in a terminal (a command, or a message to Claude) fires the navi's buster.
+        onKeyDownCapture={(e) => e.key === 'Enter' && !e.isComposing && e.target.closest('.xterm') && setFire((n) => n + 1)}
+      >
         <div className="resizer-y" onMouseDown={startDrag} />
         <div className="terminal-head">
           <span className="prompt-glyph">&gt;_</span>
@@ -241,6 +249,7 @@ export default function TerminalPanel({ open, setOpen, cwd }) {
           {terms.map((t) => (
             <TerminalView key={t.id} cwd={t.cwd} visible={open && t.id === active} />
           ))}
+          {open && <NaviSprite fire={fire} />}
         </div>
       </div>
     </>

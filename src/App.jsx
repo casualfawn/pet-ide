@@ -9,6 +9,9 @@ import EditorArea from './components/EditorArea.jsx';
 import TerminalPanel from './components/TerminalPanel.jsx';
 import BootScreen from './components/BootScreen.jsx';
 import CyberBackground from './components/CyberBackground.jsx';
+import QuickOpen from './components/QuickOpen.jsx';
+import SearchPanel from './components/SearchPanel.jsx';
+import { getStatus as getLsStatus, loadProject, onStatus as onLsStatus, setActiveProject, unloadProject } from './langservice.js';
 
 let notifSeq = 0;
 
@@ -32,7 +35,9 @@ export default function App() {
   useEffect(() => saveLocal('pet.bootAnim', bootAnim), [bootAnim]);
   useEffect(() => saveLocal('pet.animBg', animBg), [animBg]);
   useEffect(() => saveLocal('pet.pixelFont', pixelFont), [pixelFont]);
-  useEffect(() => document.body.classList.toggle('pixel-ui', pixelFont), [pixelFont]);
+  useEffect(() => {
+    document.body.classList.toggle('pixel-ui', pixelFont);
+  }, [pixelFont]);
   const endBoot = useCallback(() => setBooting(false), []);
 
   // ---- notifications ----------------------------------------------------
@@ -122,9 +127,33 @@ export default function App() {
   useEffect(() => saveLocal('pet.active', activePath), [activePath]);
   useEffect(() => saveLocal('pet.sidebarWidth', sidebarWidth), [sidebarWidth]);
 
+  // Returns the path actually used (an already-open tab wins, compared case-insensitively —
+  // Windows paths can arrive as "c:\…" from the code engine and "C:\…" from the tree).
   const openFile = useCallback((path) => {
-    setTabs((ts) => (ts.some((t) => t.path === path) ? ts : [...ts, { path, name: baseName(path), dirty: false }]));
-    setActivePath(path);
+    const same = tabsRef.current.find((t) => t.path.toLowerCase() === path.toLowerCase());
+    const p = same ? same.path : path;
+    setTabs((ts) => (ts.some((t) => t.path === p) ? ts : [...ts, { path: p, name: baseName(p), dirty: false }]));
+    setActivePath(p);
+    return p;
+  }, []);
+
+  // Open a file and jump to a position/selection (search results, go to definition, Alt+O name:line).
+  const [jump, setJump] = useState(null); // { path, selection, t }
+  const openAt = useCallback(
+    (path, selection) => {
+      const p = openFile(path);
+      if (selection) setJump({ path: p, selection, t: Date.now() });
+    },
+    [openFile],
+  );
+
+  // A cross-file edit (rename symbol) changed a file that isn't open: add it as a dirty tab, don't switch.
+  const onBackgroundEdit = useCallback((path) => {
+    setTabs((ts) => {
+      const same = ts.find((t) => t.path.toLowerCase() === path.toLowerCase());
+      if (same) return same.dirty ? ts : ts.map((t) => (t === same ? { ...t, dirty: true } : t));
+      return [...ts, { path, name: baseName(path), dirty: true }];
+    });
   }, []);
 
   // Open (or re-open and refresh) a side-by-side diff of a changed file.
@@ -210,6 +239,7 @@ export default function App() {
   //   Alt+W           close current tab
   //   Alt+1 / 2 / 3   Outlook / Calendar / Teams
   //   Alt+Q / Alt+E   emphasize previous / next workspace project (expand it, collapse the last)
+  //   Alt+O           open file (quick open)        Alt+F   search in files
   const shortcutRef = useRef({});
   useEffect(() => {
     const onKey = (e) => {
@@ -260,6 +290,40 @@ export default function App() {
   const terminalCwd =
     projects.find((p) => p.path === currentProject)?.path || projectOf(activeFile) || projects[0]?.path || home;
 
+  // ---- code intelligence (TS/JS engine fed with each code project + its tsconfig/jsconfig) ----
+  const [lsStatus, setLsStatus] = useState(getLsStatus);
+  useEffect(() => onLsStatus(setLsStatus), []);
+  const loadedRoots = useRef(new Set());
+  useEffect(() => {
+    if (!workspaceLoaded) return;
+    const now = new Set(projects.map((p) => p.path));
+    for (const r of loadedRoots.current) if (!now.has(r)) unloadProject(r);
+    for (const r of now) loadProject(r, { notify });
+    loadedRoots.current = now;
+  }, [projects, workspaceLoaded, notify]);
+  useEffect(() => setActiveProject(terminalCwd), [terminalCwd]);
+
+  const [lintEnabled, setLintEnabled] = useState(() => loadLocal('pet.eslint', true));
+  useEffect(() => saveLocal('pet.eslint', lintEnabled), [lintEnabled]);
+  const projectOfRef = useRef(projectOf);
+  projectOfRef.current = projectOf;
+  const lintRoot = useCallback((p) => projectOfRef.current(p), []);
+
+  // ---- Alt+O quick open, Alt+F search (not while typing in the terminal) ----
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [sidebarView, setSidebarView] = useState('explorer'); // 'explorer' | 'search'
+  const [searchSeed, setSearchSeed] = useState(null); // { text, t } — focuses/prefills the search box
+  const openSearch = () => {
+    setSidebarHidden(false);
+    setSidebarView('search');
+    setSearchSeed({ text: commandsRef.current.getSelectionText?.() || '', t: Date.now() });
+  };
+  const closeSearch = () => {
+    setSidebarView('explorer');
+    commandsRef.current.focusEditor?.();
+  };
+  // (bound as Alt+O / Alt+F in the Alt shortcut map below)
+
   const switchTab = (dir) => {
     const ts = tabsRef.current;
     if (ts.length < 2) return;
@@ -281,6 +345,8 @@ export default function App() {
     Digit3: () => openApp('teams'),
     KeyQ: () => emphasizeProject(-1),
     KeyE: () => emphasizeProject(1),
+    KeyO: () => projects.length && setQuickOpen(true),
+    KeyF: () => projects.length && openSearch(),
   };
 
   // ---- menu bar ---------------------------------------------------------
@@ -360,6 +426,8 @@ export default function App() {
         { label: 'New Folder…', action: () => setModal('newFolder'), disabled: !projects.length },
         { label: 'Add Project Folder…', action: addProjectViaPicker },
         { separator: true },
+        { label: 'Open File…', shortcut: 'Alt+O', action: () => setQuickOpen(true), disabled: !projects.length },
+        { separator: true },
         { label: 'Save', shortcut: 'Ctrl+S', action: cmd('save'), disabled: !canEdit },
         { label: 'Save All', shortcut: 'Ctrl+Shift+S', action: cmd('saveAll'), disabled: !tabs.some((t) => t.dirty) },
         { separator: true },
@@ -375,7 +443,9 @@ export default function App() {
         { separator: true },
         { label: 'Find', shortcut: 'Ctrl+F', action: edit('actions.find'), disabled: !canEdit },
         { label: 'Replace', shortcut: 'Ctrl+H', action: edit('editor.action.startFindReplaceAction'), disabled: !canEdit },
+        { label: 'Find in Files', shortcut: 'Alt+F', action: openSearch, disabled: !projects.length },
         { separator: true },
+        { label: 'Rename Symbol', shortcut: 'F2', action: edit('editor.action.rename'), disabled: !canEdit },
         { label: 'Toggle Comment', shortcut: 'Ctrl+/', action: edit('editor.action.commentLine'), disabled: !canEdit },
         { label: 'Format Document', shortcut: 'Shift+Alt+F', action: edit('editor.action.formatDocument'), disabled: !canEdit },
       ],
@@ -386,6 +456,7 @@ export default function App() {
         { label: 'Show Terminal', shortcut: 'Alt+T', action: () => setTermOpen(true) },
         { label: 'Sidebar', shortcut: 'Ctrl+B', checked: !sidebarHidden, action: () => setSidebarHidden((h) => !h) },
         { label: 'Focus Mode', checked: !!commandsRef.current.focusMode, action: cmd('toggleFocus') },
+        { label: 'ESLint', checked: lintEnabled, action: () => setLintEnabled((v) => !v) },
         { separator: true },
         { label: 'Animated Background', checked: animBg, action: () => setAnimBg((v) => !v) },
         { label: 'Pixel Font (menu & sidebar)', checked: pixelFont, action: () => setPixelFont((v) => !v) },
@@ -401,6 +472,12 @@ export default function App() {
     {
       label: 'Go',
       items: [
+        { label: 'Go to File…', shortcut: 'Alt+O', action: () => setQuickOpen(true), disabled: !projects.length },
+        { label: 'Go to Definition', shortcut: 'F12', action: edit('editor.action.revealDefinition'), disabled: !canEdit },
+        { label: 'Peek Definition', shortcut: 'Alt+F12', action: edit('editor.action.peekDefinition'), disabled: !canEdit },
+        { label: 'Find All References', shortcut: 'Shift+F12', action: edit('editor.action.referenceSearch.trigger'), disabled: !canEdit },
+        { label: 'Next Problem', shortcut: 'F8', action: edit('editor.action.marker.nextInFiles'), disabled: !canEdit },
+        { separator: true },
         { label: 'Next Tab', shortcut: 'Alt+D', action: () => switchTab(1), disabled: tabs.length < 2 },
         { label: 'Previous Tab', shortcut: 'Alt+A', action: () => switchTab(-1), disabled: tabs.length < 2 },
         { separator: true },
@@ -428,12 +505,23 @@ export default function App() {
       items: [
         { label: 'Keyboard Shortcuts', action: () => setModal('shortcuts') },
         { label: 'Replay Jack-In', action: () => setBooting(true) },
+        {
+          // Fake incoming alert: starts the PET's signal animation until the PET is clicked.
+          label: 'Test PET Signal',
+          action: () => {
+            notify('alert', 'Test signal', 'Click the PET to acknowledge.');
+            setPetAlerts((n) => n + 1);
+          },
+        },
         { label: 'About PET IDE', action: () => setModal('about') },
       ],
     },
   ];
 
   const changeCount = projGit?.isRepo ? projGit.files.length : 0;
+  // Code-intelligence state for the current project: "TS…" while loading, "TS" once ready.
+  const ls = currentProj && lsStatus.loaded[currentProj.path];
+  const lsLoading = currentProj && lsStatus.loading.includes(currentProj.path);
   const menuRight = currentProj && (
     <span className="mb-status" style={{ '--repo-color': projectColor(currentProj.path) }} title={currentProj.path}>
       <span className="repo-dot" />
@@ -441,6 +529,18 @@ export default function App() {
       {projGit?.branch && <span className="mb-branch">⎇ {projGit.branch}</span>}
       {projGit?.isRepo && (
         <span className={`mb-changes ${changeCount ? 'dirty' : ''}`}>{changeCount ? `● ${changeCount} changed` : '✓ clean'}</span>
+      )}
+      {(lsLoading || ls?.isCode) && (
+        <span
+          className={`mb-ts ${lsLoading ? 'loading' : ''}`}
+          title={
+            lsLoading
+              ? 'Loading code intelligence…'
+              : `Code intelligence: ${ls.config}\n${ls.sources} source files · ${ls.typeFiles} type definition files${lintEnabled ? '\nESLint on' : ''}`
+          }
+        >
+          {lsLoading ? 'TS…' : 'TS'}
+        </span>
       )}
     </span>
   );
@@ -480,7 +580,12 @@ export default function App() {
       <div className="app">
       <div className="body">
         <div className="sidebar" style={{ width: sidebarWidth, display: sidebarHidden ? 'none' : undefined }}>
+          {sidebarView === 'search' && (
+            <SearchPanel projects={projects} currentProject={currentProject} seed={searchSeed} onOpenAt={openAt} onClose={closeSearch} />
+          )}
+          {/* Explorer stays mounted (keeps expanded folders) while the search view is up. */}
           {workspaceLoaded && (
+            <div className="sidebar-view" style={{ display: sidebarView === 'search' ? 'none' : undefined }}>
             <Sidebar
               reveal={reveal}
               onOpenApp={openApp}
@@ -498,6 +603,7 @@ export default function App() {
               focusProject={focusProject}
               notify={notify}
             />
+            </div>
           )}
         </div>
         {!sidebarHidden && <div className="resizer-x" onMouseDown={startSidebarDrag} />}
@@ -512,6 +618,11 @@ export default function App() {
             onSaved={() => setGitTick((n) => n + 1)}
             notify={notify}
             commandsRef={commandsRef}
+            reveal={jump}
+            onOpenAt={openAt}
+            onBackgroundEdit={onBackgroundEdit}
+            lintRoot={lintRoot}
+            lintEnabled={lintEnabled}
           />
           <TerminalPanel open={termOpen} setOpen={setTermOpen} cwd={terminalCwd} />
         </div>
@@ -527,6 +638,9 @@ export default function App() {
           onSubmit={(rel) => createEntry(rel, modal === 'newFile' ? 'file' : 'dir')}
           onClose={() => setModal(null)}
         />
+      )}
+      {quickOpen && (
+        <QuickOpen projects={projects} currentProject={currentProject} tabs={tabs} onOpen={openAt} onClose={() => setQuickOpen(false)} />
       )}
       {modal === 'shortcuts' && <ShortcutsModal onClose={() => setModal(null)} />}
       {modal === 'about' && <AboutModal onClose={() => setModal(null)} />}

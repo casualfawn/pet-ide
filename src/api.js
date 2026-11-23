@@ -25,6 +25,10 @@ export const api = {
   info: () => fetch('/api/info').then(json),
   gitStatus: (p) => fetch(`/api/git/status?path=${q(p)}`).then(json),
   gitShow: (root, rel) => fetch(`/api/git/show?root=${q(root)}&rel=${q(rel)}`).then(json),
+  codeFiles: (root) => fetch(`/api/code/files?root=${q(root)}`).then(json),
+  search: (opts) => post('/api/code/search', opts),
+  tsProject: (root) => fetch(`/api/code/tsproject?root=${q(root)}`).then(json),
+  lint: (root, file, text) => post('/api/code/lint', { root, file, text }),
 };
 
 // Stable per-project colour (same folder -> same colour every session).
