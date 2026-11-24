@@ -248,13 +248,97 @@ button:disabled { opacity: 0.6; cursor: default; }
    3-frame animation. Floats between the PET and the background's tower, level with the PET. */
 .topbar { position: relative; }
 .cg {
-  position: absolute; left: 256px; top: 50%; transform: translateY(calc(-50% + 2px)); /* just after the PET */
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, calc(-50% + 2px)); /* centred */
   padding: 0; background: none; border: none; cursor: default;
 }
 .cg:hover:not(:disabled) { border: none; }
-.cg-sprite { position: absolute; inset: 0; background-repeat: no-repeat; background-size: 1204px 21px; image-rendering: pixelated; }
+.cg-row { position: absolute; inset: 0; display: flex; }
+.cg-piece { display: block; flex: none; height: 21px; image-rendering: pixelated; }
 .cg-fill { position: absolute; }
-.cg-full { cursor: pointer; }
+.cg { cursor: pointer; }
+
+/* ---- chip menu (opened from the custom gauge) ---------------------------------------------------- */
+.sidebar { position: relative; } /* the chip menu covers it */
+.body { position: relative; }
+.sidebar.chips-open { z-index: 26; } /* above the dim layer */
+/* Only the chip menu shows in the sidebar while it's open (explorer, apps list etc. fade out). */
+.sidebar.chips-open > :not(.chipm) { visibility: hidden; }
+/* Dims everything else while the chip menu is up, brightest near the menu. */
+.chip-dim {
+  position: absolute; inset: 0; z-index: 25; pointer-events: none;
+  background:
+    radial-gradient(ellipse at 0% 30%, rgba(79, 195, 255, 0.10), transparent 55%),
+    rgba(2, 6, 16, 0.6);
+  animation: chip-dim-in 0.18s ease-out;
+}
+@keyframes chip-dim-in { from { opacity: 0; } }
+.chipm {
+  position: absolute; left: 0; top: 0; z-index: 30; /* exactly the sidebar's width (ChipMenu scales to it) */
+  animation: chipm-in 0.16s ease-out;
+}
+.chipm-frame { /* the menu art, with its corners rounded */
+  position: relative; overflow: hidden;
+  filter: drop-shadow(6px 0 14px rgba(0, 0, 0, 0.75)) drop-shadow(0 0 10px rgba(79, 195, 255, 0.35));
+}
+.chipm-inner { position: absolute; left: 0; background-repeat: no-repeat; background-size: 100% 100%; image-rendering: pixelated; }
+
+/* Dialogue window under the menu: Lan's mugshot + a Battle-Network text box. --s = the menu's scale. */
+.chipm-talk {
+  display: flex; align-items: flex-start; gap: calc(var(--s) * 4px);
+  margin: calc(var(--s) * 6px) calc(var(--s) * 3px) 0;
+  animation: chipm-talk-in 0.2s ease-out 0.08s both;
+}
+@keyframes chipm-talk-in { from { transform: translateY(8px); opacity: 0; } }
+/* Small windows: no room under the menu, so it sits to the right of it, level with its lower half. */
+.chipm-talk.side {
+  position: absolute; left: calc(100% + 14px); bottom: 12%; width: calc(var(--s) * 150px); margin: 0;
+}
+.sidebar.chips-open { overflow: visible; } /* never clip the menu's bottom edge on short windows */
+.chipm-mug {
+  flex: none; background-repeat: no-repeat; image-rendering: auto;
+  border: calc(var(--s) * 1.5px) solid #1b2b4a; border-radius: calc(var(--s) * 2.5px);
+  box-shadow: 0 0 0 calc(var(--s) * 1px) #9fd8ff, 0 6px 14px rgba(0, 0, 0, 0.6);
+  box-sizing: content-box;
+}
+.chipm-bubble {
+  position: relative; flex: 1; min-width: 0; box-sizing: border-box;
+  padding: calc(var(--s) * 6px) calc(var(--s) * 5px) calc(var(--s) * 4px);
+  background: linear-gradient(180deg, #f6f9ff, #dfe9f8);
+  border: calc(var(--s) * 1.5px) solid #1b2b4a; border-radius: calc(var(--s) * 2.5px);
+  box-shadow: inset 0 0 0 calc(var(--s) * 1px) #9fb6d8, 0 6px 14px rgba(0, 0, 0, 0.6);
+}
+.chipm-speaker {
+  position: absolute; top: calc(var(--s) * -6px); left: calc(var(--s) * 4px);
+  padding: 0 calc(var(--s) * 3px); font-family: 'Silkscreen', monospace; font-size: max(9px, calc(var(--s) * 5.5px));
+  color: #fff; background: #2a7fff; border: calc(var(--s) * 1px) solid #1b2b4a; border-radius: calc(var(--s) * 1.5px);
+}
+.chipm-bubble p {
+  margin: 0; font-family: 'Pixelify Sans', monospace; font-size: max(13px, calc(var(--s) * 8px)); line-height: 1.2; /* readable even when the window is shrunk */
+  color: #14203a; overflow-wrap: anywhere;
+}
+.chipm-caret { animation: cg-blink 0.5s steps(1, end) infinite; color: #2a7fff; }
+@keyframes cg-blink { 50% { opacity: 0; } }
+@keyframes chipm-in { from { transform: translateX(-30px); opacity: 0; } }
+.chipm-art { position: absolute; background-repeat: no-repeat; image-rendering: auto; }
+.chipm-name { /* the chip's name, across the bottom of the art window */
+  position: absolute; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: 'Silkscreen', monospace; letter-spacing: 1px; color: #fff; text-shadow: 1px 1px 0 #000;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0)); pointer-events: none;
+}
+.chipm-slot {
+  position: absolute; padding: 0; border: none; background: none; border-radius: 0; cursor: pointer;
+}
+.chipm-slot:hover:not(:disabled) { border: none; }
+.chipm-icon { display: block; background-repeat: no-repeat; image-rendering: pixelated; }
+.chipm-slot:hover .chipm-icon { filter: brightness(1.25) drop-shadow(0 0 3px #fff); }
+.chipm-slot.used .chipm-icon { filter: grayscale(1) brightness(0.45); }
+.chipm-code {
+  position: absolute; left: 0; right: 0; text-align: center; line-height: 14px;
+  font-family: 'Silkscreen', monospace; font-size: 10px; color: #ffe066; pointer-events: none;
+}
+.chipm-ok { position: absolute; padding: 0; border: none; background: none; cursor: pointer; }
+.chipm-ok:not(.ready) { background: rgba(10, 14, 24, 0.45); cursor: not-allowed; } /* dimmed until skill + repo picked */
+.chipm-ok.ready:hover { background: rgba(255, 255, 255, 0.15); }
 .project-bars { display: flex; gap: 4px; align-items: center; flex-wrap: nowrap; overflow: hidden; }
 .project-bar {
   width: 40px; height: 12px; padding: 0;

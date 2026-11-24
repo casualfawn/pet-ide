@@ -24,7 +24,7 @@ const THEME = {
   brightBlack: '#4c6a8c',
 };
 
-function TerminalView({ cwd, visible, onTitle }) {
+function TerminalView({ cwd, visible, onTitle, initialInput }) {
   const elRef = useRef(null);
   const termRef = useRef(null);
   const fitRef = useRef(null);
@@ -65,7 +65,18 @@ function TerminalView({ cwd, visible, onTitle }) {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const qs = new URLSearchParams({ cwd: cwd || '', cols: term.cols, rows: term.rows });
     const ws = new WebSocket(`${proto}://${location.host}/pty?${qs}`);
-    ws.onmessage = (e) => term.write(e.data);
+    // initialInput: typed once the shell has printed something (its prompt), then Enter.
+    let pending = initialInput;
+    let typeTimer = null;
+    ws.onmessage = (e) => {
+      term.write(e.data);
+      if (pending && !typeTimer) {
+        typeTimer = setTimeout(() => {
+          send({ type: 'input', data: `${pending}\r` });
+          pending = null;
+        }, 400);
+      }
+    };
     ws.onclose = () => term.write('\r\n\x1b[90m[session ended]\x1b[0m\r\n');
     const send = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
     const d1 = term.onData((data) => send({ type: 'input', data }));
@@ -83,6 +94,7 @@ function TerminalView({ cwd, visible, onTitle }) {
     ro.observe(el);
 
     return () => {
+      clearTimeout(typeTimer);
       ro.disconnect();
       d1.dispose();
       d2.dispose();
@@ -109,7 +121,7 @@ function TerminalView({ cwd, visible, onTitle }) {
 
 let termSeq = 0;
 
-export default function TerminalPanel({ open, setOpen, cwd }) {
+export default function TerminalPanel({ open, setOpen, cwd, run }) {
   const [terms, setTerms] = useState([]); // { id, cwd, label }
   const [active, setActive] = useState(null);
   const [height, setHeight] = useState(() => loadLocal('pet.termHeight', 320));
@@ -133,10 +145,28 @@ export default function TerminalPanel({ open, setOpen, cwd }) {
     if (next.length === 0) setOpen(false);
   };
 
+  // run = { jobs: [{ cwd, command, label }], t }: open a new session per job in its cwd and type the
+  // command once the shell is up (used by the chip menu to start Claude skills). Skips the "land in the
+  // current project" logic below for that opening.
+  const skipLanding = useRef(false);
+  useEffect(() => {
+    if (!run?.jobs?.length) return;
+    const added = run.jobs.map((j) => ({ id: ++termSeq, cwd: j.cwd, label: j.label || baseName(j.cwd), initialInput: j.command }));
+    setTerms((t) => [...t, ...added]);
+    setActive(added[0].id);
+    skipLanding.current = !open;
+    setOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run]);
+
   // Opening the panel lands you in the current project's directory:
   // stay on the active session if it's already there, else switch to one that is, else start one.
   useEffect(() => {
     if (!open) return;
+    if (skipLanding.current) {
+      skipLanding.current = false;
+      return;
+    }
     const same = (a, b) => !!a && !!b && isInside(a, b) && isInside(b, a);
     const cur = terms.find((t) => t.id === active);
     if (cur && same(cur.cwd, cwd)) return;
@@ -247,7 +277,7 @@ export default function TerminalPanel({ open, setOpen, cwd }) {
         </div>
         <div className="terminal-body">
           {terms.map((t) => (
-            <TerminalView key={t.id} cwd={t.cwd} visible={open && t.id === active} />
+            <TerminalView key={t.id} cwd={t.cwd} visible={open && t.id === active} initialInput={t.initialInput} />
           ))}
           {open && <NaviSprite fire={fire} />}
         </div>

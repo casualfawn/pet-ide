@@ -76,7 +76,7 @@ const timeAgo = (t) => {
   return new Date(t).toLocaleTimeString();
 };
 
-export default function TopBar({ status, notifications, setNotifications, projects, onProjectClick, petAlerts = 0, onAckAlerts, onNotificationClick }) {
+export default function TopBar({ status, notifications, setNotifications, projects, onProjectClick, petAlerts = 0, onAckAlerts, onNotificationClick, onOpenChips, recharge = 0 }) {
   const [petOpen, setPetOpen] = useState(false);
   const panelRef = useRef(null);
   const unread = notifications.filter((n) => !n.read).length;
@@ -159,7 +159,8 @@ export default function TopBar({ status, notifications, setNotifications, projec
         )}
       </div>
 
-      {SHOW_CUSTOM_GAUGE && <CustomGauge />}
+      {/* The chip menu it opens lives in App (it covers the sidebar). */}
+      {SHOW_CUSTOM_GAUGE && <CustomGauge onOpen={onOpenChips} recharge={recharge} />}
 
       {SHOW_PROJECT_BARS && (
         <div className="project-bars">

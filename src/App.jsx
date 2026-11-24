@@ -11,6 +11,7 @@ import BootScreen from './components/BootScreen.jsx';
 import CyberBackground from './components/CyberBackground.jsx';
 import QuickOpen from './components/QuickOpen.jsx';
 import SearchPanel from './components/SearchPanel.jsx';
+import ChipMenu, { MIN_WIDTH as CHIP_MENU_MIN_W } from './components/ChipMenu.jsx';
 import { getStatus as getLsStatus, loadProject, onStatus as onLsStatus, setActiveProject, unloadProject } from './langservice.js';
 
 let notifSeq = 0;
@@ -240,6 +241,7 @@ export default function App() {
   //   Alt+1 / 2 / 3   Outlook / Calendar / Teams
   //   Alt+Q / Alt+E   emphasize previous / next workspace project (expand it, collapse the last)
   //   Alt+O           open file (quick open)        Alt+F   search in files
+  //   Alt+R           chip select (Claude skills)
   const shortcutRef = useRef({});
   useEffect(() => {
     const onKey = (e) => {
@@ -355,6 +357,45 @@ export default function App() {
   useEffect(() => saveLocal('pet.sidebarHidden', sidebarHidden), [sidebarHidden]);
   const [modal, setModal] = useState(null); // 'newFile' | 'newFolder' | 'shortcuts' | 'about'
   const [reveal, setReveal] = useState(null); // { path, t } — expand the tree down to a new file
+
+  // ---- chip menu (opened from the custom gauge) ---------------------------
+  // It covers the sidebar, exactly as wide as it. Opening it shows the sidebar if hidden and widens it to
+  // at least CHIP_MENU_MIN_W; closing puts both back (unless the sidebar was resized meanwhile).
+  const [chipOpen, setChipOpen] = useState(false);
+  const [gaugeRecharge, setGaugeRecharge] = useState(0);
+  const chipRestore = useRef(null); // { width, hidden, setWidth } to put back on close
+  const openChips = useCallback(() => {
+    if (chipOpen) return;
+    const w = Math.max(sidebarWidth, CHIP_MENU_MIN_W);
+    chipRestore.current = { width: sidebarWidth, hidden: sidebarHidden, setWidth: w };
+    if (w !== sidebarWidth) setSidebarWidth(w);
+    if (sidebarHidden) setSidebarHidden(false);
+    setChipOpen(true);
+  }, [chipOpen, sidebarWidth, sidebarHidden]);
+  const closeChips = useCallback(() => {
+    setChipOpen(false);
+    const r = chipRestore.current;
+    chipRestore.current = null;
+    if (!r) return;
+    setSidebarWidth((cur) => (cur === r.setWidth ? r.width : cur)); // keep a width the user dragged to
+    if (r.hidden) setSidebarHidden(true);
+  }, []);
+  const toggleChips = useCallback(() => (chipOpen ? closeChips() : openChips()), [chipOpen, closeChips, openChips]);
+  shortcutRef.current.KeyR = toggleChips; // Alt+R (with the other Alt shortcuts above)
+  // OK in the chip menu: run the chosen Claude skill on each chosen repo, each in its own terminal tab
+  // (an interactive `claude "/<skill>"` session in that repo, so you can watch and answer it).
+  const [termRun, setTermRun] = useState(null);
+  const runChips = useCallback(
+    (jobs) => {
+      setTermRun({
+        t: Date.now(),
+        jobs: jobs.map((j) => ({ cwd: j.path, command: `claude "/${j.skill}"`, label: `${j.skillName}: ${j.repo}` })),
+      });
+      for (const j of jobs) notify('info', `${j.skillName} started`, `/${j.skill} on ${j.repo}`);
+      setGaugeRecharge((r) => r + 1);
+    },
+    [notify],
+  );
 
   // Ctrl+B toggles the sidebar (not while typing in the terminal).
   useEffect(() => {
@@ -473,6 +514,7 @@ export default function App() {
       label: 'Go',
       items: [
         { label: 'Go to File…', shortcut: 'Alt+O', action: () => setQuickOpen(true), disabled: !projects.length },
+        { label: 'Chip Select…', shortcut: 'Alt+R', action: toggleChips },
         { label: 'Go to Definition', shortcut: 'F12', action: edit('editor.action.revealDefinition'), disabled: !canEdit },
         { label: 'Peek Definition', shortcut: 'Alt+F12', action: edit('editor.action.peekDefinition'), disabled: !canEdit },
         { label: 'Find All References', shortcut: 'Shift+F12', action: edit('editor.action.referenceSearch.trigger'), disabled: !canEdit },
@@ -575,11 +617,14 @@ export default function App() {
         petAlerts={petAlerts}
         onAckAlerts={() => setPetAlerts(0)}
         onNotificationClick={openNotification}
+        onOpenChips={toggleChips}
+        recharge={gaugeRecharge}
       />
       <MenuBar menus={menus} right={menuRight} />
       <div className="app">
       <div className="body">
-        <div className="sidebar" style={{ width: sidebarWidth, display: sidebarHidden ? 'none' : undefined }}>
+        {chipOpen && <div className="chip-dim" />}
+        <div className={`sidebar ${chipOpen ? 'chips-open' : ''}`} style={{ width: sidebarWidth, display: sidebarHidden ? 'none' : undefined }}>
           {sidebarView === 'search' && (
             <SearchPanel projects={projects} currentProject={currentProject} seed={searchSeed} onOpenAt={openAt} onClose={closeSearch} />
           )}
@@ -605,6 +650,7 @@ export default function App() {
             />
             </div>
           )}
+          <ChipMenu open={chipOpen} width={sidebarWidth} projects={projects} onClose={closeChips} onRun={runChips} />
         </div>
         {!sidebarHidden && <div className="resizer-x" onMouseDown={startSidebarDrag} />}
         <div className="main">
@@ -624,7 +670,7 @@ export default function App() {
             lintRoot={lintRoot}
             lintEnabled={lintEnabled}
           />
-          <TerminalPanel open={termOpen} setOpen={setTermOpen} cwd={terminalCwd} />
+          <TerminalPanel open={termOpen} setOpen={setTermOpen} cwd={terminalCwd} run={termRun} />
         </div>
       </div>
       </div>

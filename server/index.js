@@ -1,4 +1,4 @@
-f// PET IDE backend: filesystem API, workspace persistence, real PTY terminals,
+// PET IDE backend: filesystem API, workspace persistence, real PTY terminals,
 // and a notification/event channel. Binds to localhost only.
 import express from 'express';
 import http from 'node:http';

@@ -49,11 +49,9 @@ const VARIANTS = {
 // Preload so the first swap to another sheet doesn't blink.
 for (const v of Object.values(VARIANTS)) for (const s of [...Object.values(v.sheets), v.bomb, v.bomb?.boom].filter(Boolean)) new Image().src = s.src;
 
-// Testing: which variant shows, and the loop (replays after LOOP_GAP_MS with him gone; 0 = no loop),
-// cycling through LOOP_SEQS.
-const VARIANT = 'megaman';
-const LOOP_GAP_MS = 1000;
-const LOOP_SEQS = ['throw'];
+// Which characters the random picker uses (null = all variants). The chosen character then does a random
+// move it has (buster / sword / throw), wrapped in its dash in and dash out.
+const VARIANT_POOL = null;
 
 const f = (sheet, i, ms) => ({ sheet, i, ms });
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
@@ -81,24 +79,26 @@ function sequences(v) {
 }
 const SEQ = Object.fromEntries(Object.entries(VARIANTS).map(([k, v]) => [k, sequences(v)]));
 
-// Opening the panel plays the dash; `fire` changing (Enter in the terminal) plays the buster.
-// While testing (LOOP_GAP_MS) the panel loops LOOP_SEQS instead; an Enter plays the buster, then the loop resumes.
-export default function NaviSprite({ fire = 0, variant = VARIANT }) {
+// Plays one random animation each time it mounts (the terminal expanding) and each time `fire` changes
+// (Enter in the terminal): a random character, then a random move it has, with its dash in and out.
+const MOVES = ['buster', 'sword', 'throw'];
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+export default function NaviSprite({ fire = 0 }) {
   const [frame, setFrame] = useState(null); // null = not on screen
+  const [variant, setVariant] = useState('megaman'); // character of the animation now playing
   const timer = useRef(null);
-  const loopIdx = useRef(0);
-  const seqs = SEQ[variant] || SEQ.megaman;
   const v = VARIANTS[variant] || VARIANTS.megaman;
 
   // Thrown bomb / its explosion: { kind: 'bomb' | 'boom', x, y, i } relative to the back foot
   // (screen px; x = centre, y = bottom of the bomb). null = none.
   const [bombAt, setBombAt] = useState(null);
   const raf = useRef(0);
-  const launchBomb = () => {
-    const b = v.bomb;
+  const launchBomb = (vv) => {
+    const b = vv.bomb;
     if (!b) return;
     cancelAnimationFrame(raf.current);
-    const x0 = b.hand[0] * v.scale, y0 = b.hand[1] * v.scale;
+    const x0 = b.hand[0] * vv.scale, y0 = b.hand[1] * vv.scale;
     const t0 = performance.now();
     const tick = (now) => {
       const ms = now - t0;
@@ -122,41 +122,33 @@ export default function NaviSprite({ fire = 0, variant = VARIANT }) {
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // Variants without a sequence (e.g. no throw sheet) fall back to the buster.
-    const nextLoop = () => seqs[LOOP_SEQS[loopIdx.current++ % LOOP_SEQS.length]] || seqs.buster;
-    let seq = fire ? seqs.buster : LOOP_GAP_MS ? nextLoop() : seqs.dash;
-    const play = () => {
-      let k = 0;
-      const step = () => {
-        if (k >= seq.length) {
-          setFrame(null);
-          cancelAnimationFrame(raf.current);
-          setBombAt(null);
-          if (LOOP_GAP_MS) {
-            seq = nextLoop();
-            timer.current = setTimeout(play, LOOP_GAP_MS);
-          }
-          return;
-        }
-        const fr = seq[k++];
-        if (k === 1) {
-          cancelAnimationFrame(raf.current);
-          setBombAt(null);
-        }
-        if (fr.event === 'throw') launchBomb();
-        setFrame(fr);
-        timer.current = setTimeout(step, fr.ms);
-      };
-      step();
+    const who = pick(VARIANT_POOL || Object.keys(VARIANTS));
+    const seqs = SEQ[who];
+    const seq = seqs[pick(MOVES.filter((m) => seqs[m]))];
+    const vv = VARIANTS[who];
+    setVariant(who);
+    cancelAnimationFrame(raf.current);
+    setBombAt(null);
+    let k = 0;
+    const step = () => {
+      if (k >= seq.length) {
+        setFrame(null);
+        cancelAnimationFrame(raf.current);
+        setBombAt(null);
+        return;
+      }
+      const fr = seq[k++];
+      if (fr.event === 'throw') launchBomb(vv);
+      setFrame(fr);
+      timer.current = setTimeout(step, fr.ms);
     };
-    play();
+    step();
     return () => {
       clearTimeout(timer.current);
       cancelAnimationFrame(raf.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fire, seqs]);
-
+  }, [fire]);
   if (!frame) return null;
   const s = v.sheets[frame.sheet];
   // Bomb or explosion sprite; the explosion is centred on the bomb's middle.
