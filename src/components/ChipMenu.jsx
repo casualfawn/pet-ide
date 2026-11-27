@@ -10,16 +10,23 @@ import { baseName } from '../api.js';
 // or more repos (they queue in the right column), then OK runs the skill on each repo (onRun).
 export const MENU_W = 150;
 export const MIN_WIDTH = MENU_W * 2; // 2x minimum keeps the pixel art clean
-const MENU = { src: '/status/chip_menu.png?v=4', w: MENU_W, h: 202, topPad: 4, cornerR: 2.5 }; // 4 empty rows on top; bottom corner radius (game px)
+// Higher-quality menu art (chip_menu_hq.png, 362x477 px). Positions stay in "game px" (150 wide), i.e. the image's
+// px / HQ (362 / 150). The old art (chip_menu.png) is still in public/status.
+const HQ = 362 / 150;
+const MENU = { src: '/status/chip_menu_hq.png?v=1', w: MENU_W, h: 477 / HQ, topPad: 0, cornerR: 2.5 }; // corner radius (game px)
 const ICONS = { src: '/status/chip_icons.png?v=1', size: 15, count: 64 }; // native 15x15 icons
 const ARTS = { src: '/status/chip_arts.png?v=1', w: 70, h: 60, count: 17 };
 
 // Game-px positions inside the menu image.
-const REPO_SLOTS = [[14, 137], [34, 137], [54, 137], [74, 137], [94, 137]];
-const SKILL_SLOTS = [[14, 167], [34, 167], [54, 167]];
-const QUEUE_SLOTS = [[124, 37], [124, 57], [124, 77], [124, 97], [124, 117]];
-const ART_WINDOW = { x: 10, y: 15, w: 92, h: 99 }; // the black BATTLE CHIP window; art fills it
-const OK_BTN = { x: 116, y: 145, w: 30, h: 24 };
+// Measured on the image in image px, converted here. "+ 0.65": the 15px icon is drawn 1px up-left of this point.
+const g = (v) => v / HQ;
+const slotAt = (x, y) => [g(x) + 0.65, g(y) + 0.65];
+const REPO_SLOTS = [31, 79, 126, 173, 220].map((x) => slotAt(x, 315));
+const SKILL_SLOTS = [31, 79, 126].map((x) => slotAt(x, 386));
+const QUEUE_SLOTS = [79, 126, 173, 221, 268].map((y) => slotAt(291, y));
+const ART_WINDOW = { x: g(27), y: g(31), w: g(208), h: g(225) }; // the black BATTLE CHIP window (inset a little); art fills it
+const OK_BTN = { x: g(273), y: g(342), w: g(62), h: g(46) };
+const CODE_LABEL = { top: g(357 - 315) + 0.35, h: g(19) }; // the dark label box under each slot (from the button's top)
 
 // Skill chips (bottom row). `skill` = the slash command run in Claude Code.
 export const SKILL_CHIPS = [
@@ -57,6 +64,8 @@ function Art({ chip, px }) {
     <span
       className="chipm-art"
       style={{
+        '--s': px(1), // scale, for the screen bezel (.chipm-art::after)
+        borderRadius: px(2.5),
         left: px(ART_WINDOW.x), top: px(ART_WINDOW.y), width: px(ART_WINDOW.w), height: px(ART_WINDOW.h),
         backgroundImage: `url(${ARTS.src})`,
         backgroundSize: `${px(cw * ARTS.count)}px ${px(ch)}px`,
@@ -66,11 +75,13 @@ function Art({ chip, px }) {
   );
 }
 
-export default function ChipMenu({ open, onClose, onRun, width, projects = [] }) {
+// App places it: `left` / `top` (just right of the always-present chip rail, under its top cap) and `width`.
+export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 0, projects = [] }) {
   const [skill, setSkill] = useState(null); // skill chip id
   const [repos, setRepos] = useState([]); // repo chip ids, in order
   const [hover, setHover] = useState(null);
   const ref = useRef(null);
+  // The slot rail + the menu together fill `width` exactly.
   const scale = width / MENU_W;
   const px = (v) => v * scale;
 
@@ -85,7 +96,7 @@ export default function ChipMenu({ open, onClose, onRun, width, projects = [] })
     setSidebarH(sb.clientHeight);
     return () => ro.disconnect();
   }, [open]);
-  const talkRoom = sidebarH - px(MENU.h - MENU.topPad);
+  const talkRoom = sidebarH - top - px(MENU.h - MENU.topPad);
 
   const repoChips = projects.slice(0, REPO_SLOTS.length).map((p, i) => ({
     id: `repo:${p.path}`, kind: 'repo', path: p.path, name: p.name || baseName(p.path),
@@ -125,7 +136,7 @@ export default function ChipMenu({ open, onClose, onRun, width, projects = [] })
     setHover(null);
     const onKey = (e) => keyRef.current?.(e);
     // Clicks on the gauge (toggles it) or the sidebar resizer don't count as "outside".
-    const onDown = (e) => ref.current && !ref.current.contains(e.target) && !e.target.closest('.cg, .resizer-x') && onClose();
+    const onDown = (e) => ref.current && !ref.current.contains(e.target) && !e.target.closest('.cg, .resizer-x, .chip-rail') && onClose();
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('mousedown', onDown, true);
     return () => {
@@ -136,6 +147,7 @@ export default function ChipMenu({ open, onClose, onRun, width, projects = [] })
 
   if (!open) return null;
   const queue = [skill, ...repos].filter(Boolean);
+  // Art window: the hovered chip, else the last queued one, else empty.
   const shown = byId(hover) || byId(queue[queue.length - 1]);
   const pick = (chip) => {
     if (chip.kind === 'skill') setSkill((s) => (s === chip.id ? null : chip.id));
@@ -161,7 +173,7 @@ export default function ChipMenu({ open, onClose, onRun, width, projects = [] })
       onClick={() => pick(chip)}
     >
       <Icon chip={chip} px={px} />
-      {!extra && <span className="chipm-code" style={{ top: px(19), lineHeight: `${px(7)}px`, fontSize: text }}>{chip.code}</span>}
+      {!extra && <span className="chipm-code" style={{ top: px(CODE_LABEL.top), lineHeight: `${px(CODE_LABEL.h)}px`, fontSize: text }}>{chip.code}</span>}
     </button>
   );
 
@@ -178,11 +190,14 @@ export default function ChipMenu({ open, onClose, onRun, width, projects = [] })
   const r = px(MENU.cornerR);
 
   return (
-    <div className="chipm" ref={ref} role="dialog" aria-label="Chip select" style={{ width }}>
+    <div className="chipm" ref={ref} role="dialog" aria-label="Chip select" style={{ width, left, top, '--s': scale }}>
+      {/* Holder bar above the menu: the grey top of the bracket the menu hangs from (joins the rail's top cap). */}
+      <div className="chipm-holder" style={{ top: -top, height: top }} />
+      <div className="chipm-col" style={{ width: px(MENU_W) }}>
       {/* The art's 4 empty top rows are cropped off, so the frame's corners can be rounded (all but the
           top-left, which the art already rounds). */}
-      <div className="chipm-frame" style={{ height: px(MENU.h - MENU.topPad), borderRadius: `0 ${r}px ${r}px ${r}px` }}>
-        <div className="chipm-inner" style={{ top: -px(MENU.topPad), width, height: px(MENU.h), backgroundImage: `url(${MENU.src})` }}>
+      <div className="chipm-frame" style={{ height: px(MENU.h - MENU.topPad), borderRadius: r }}>
+        <div className="chipm-inner" style={{ top: -px(MENU.topPad), width: px(MENU_W), height: px(MENU.h), backgroundImage: `url(${MENU.src})` }}>
           {shown && <Art chip={shown} px={px} />}
           {shown && (
             <span className="chipm-name" style={{ left: px(ART_WINDOW.x), right: px(MENU_W - ART_WINDOW.x - ART_WINDOW.w), top: px(ART_WINDOW.y + ART_WINDOW.h) - text * 1.8, fontSize: text }}>
@@ -202,7 +217,22 @@ export default function ChipMenu({ open, onClose, onRun, width, projects = [] })
           />
         </div>
       </div>
-      <NaviTalk text={line} scale={scale} room={talkRoom} />
+      {UNDER_MENU === 'talk' && <NaviTalk text={line} scale={scale} room={talkRoom} />}
+      {UNDER_MENU === 'anim' && <LoopAnim scale={scale} room={talkRoom} />}
+      {UNDER_MENU === 'both' &&
+        (talkRoom / TALK_GAME_H >= TALK_MIN_SCALE ? (
+          // room for both: the dialogue floats over the animation
+          <LoopAnim scale={scale} room={talkRoom}>
+            <NaviTalk text={line} scale={scale} room={talkRoom} overlay />
+          </LoopAnim>
+        ) : (
+          // too short for the dialogue under the menu: animation alone there (if it fits), dialogue beside the menu
+          <>
+            <LoopAnim scale={scale} room={talkRoom} />
+            <NaviTalk text={line} scale={scale} room={talkRoom} />
+          </>
+        ))}
+      </div>
     </div>
   );
 }
@@ -210,7 +240,59 @@ export default function ChipMenu({ open, onClose, onRun, width, projects = [] })
 // Dialogue window: Lan's mugshot (public/status/mugshot_1.png: 5 cells of 51x61; 0 = mouth closed,
 // 1-2 = mouth open, 4 = eyes closed) next to a text box. The text types out while his mouth moves; when it
 // finishes he rests (mouth closed) and blinks now and then.
-const MUG = { src: '/status/mugshot_1.png?v=1', w: 51, h: 61, frames: 5 };
+// What fills the space under the menu: 'anim' = the looping data-stream animation, 'talk' = Lan's dialogue,
+// 'both' = the animation with Lan's dialogue overlaid on it.
+const UNDER_MENU = 'both';
+const LOOP_MIN_ROOM = 24; // px of space under the menu below which there's no animation
+const TALL_EXTRA = 40; // spare px beyond the dialogue's height that counts as a tall (full-screen) area
+const OVERLAY_SIZE = 0.92; // Lan's dialogue size when it floats over the animation (relative to the menu's scale)
+
+// Looping animation from long_animation_1 + 2 (public/status/long_anim.png: 44 cells of 146x92, cut from the
+// centre of each grid cell). Fills the sidebar's width (with the dialogue's margins), shrinks to fit the
+// height left under the menu, centred in that space; hidden if there's barely any room.
+const LOOP = { src: '/status/long_anim.png?v=1', w: 146, h: 92, frames: 44, frameMs: 70 };
+
+function LoopAnim({ scale, room, children }) {
+  const [frame, setFrame] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setFrame((f) => (f + 1) % LOOP.frames), LOOP.frameMs);
+    return () => clearInterval(t);
+  }, []);
+  // Fills the whole area under the menu, edge to edge: each frame is scaled to cover it (cropped, centred).
+  // It starts a little above the menu's bottom edge (tucked under it), so the menu's rounded bottom corners
+  // show animation rather than empty space.
+  const tuck = Math.ceil((MENU.cornerR + 1) * scale);
+  if (room < LOOP_MIN_ROOM) return null;
+  const w = MENU_W * scale, h = Math.floor(room) + tuck;
+  const c = Math.max(w / LOOP.w, h / LOOP.h);
+  const cw = LOOP.w * c, ch = LOOP.h * c;
+  return (
+    // Two layers: the animation (clipped, under the menu) and the overlay (e.g. Lan's dialogue, above
+    // everything, so its name tag can overlap the menu's bottom edge).
+    <div className={`chipm-loop-wrap ${children && room > TALK_GAME_H * scale + TALL_EXTRA ? 'tall' : ''}`} style={{ '--s': scale, width: w, height: h, marginTop: -tuck }}>
+      <div className="chipm-loop">
+        <span
+          style={{
+            backgroundImage: `url(${LOOP.src})`,
+            backgroundSize: `${cw * LOOP.frames}px ${ch}px`,
+            backgroundPosition: `${-(frame * cw + (cw - w) / 2)}px ${-(ch - h) / 2}px`,
+          }}
+        />
+      </div>
+      {/* Cap-style bar along the bottom, matching the rail: it lines up with the rail's bottom cap, like the
+          holder bar does with its top cap. */}
+      <div className="chipm-loop-base" style={{ height: RAIL.top }} />
+      {/* Lower-right corner piece: a tall, thin grey post on the bottom bar. */}
+      <div className="chipm-loop-corner" style={{ width: 4, bottom: RAIL.top }} />
+      {/* Horizontal bar, same thickness, across the window from the post's top. */}
+      <div className="chipm-loop-cross" style={{ height: 4, bottom: `calc(${RAIL.top}px + 85% - 2px - 4px)` }} />
+      {/* centred in the visible part (below the tuck, above the bottom bar) */}
+      {children && <div className="chipm-loop-over" style={{ top: tuck, bottom: RAIL.top, right: 4 }}>{children}</div>}
+    </div>
+  );
+}
+
+const MUG = { src: '/status/mugshot_1.png?v=2', w: 51, h: 61, frames: 5 };
 const TALK = [0, 1, 2, 1]; // mouth cycle while talking
 const TALK_MS = 110;
 const TYPE_MS = 28;
@@ -218,12 +300,14 @@ const TYPE_MS = 28;
 // Game px of height the window needs at a given scale: top margin 6 + portrait 61 + borders ~4 + bottom gap 4.
 const TALK_GAME_H = 6 + MUG.h + 4 + 4;
 const TALK_MIN_SCALE = 0.75; // below this it moves beside the menu instead
-function NaviTalk({ text, scale: menuScale, room }) {
+function NaviTalk({ text, scale: menuScale, room, overlay = false }) {
   // Under the menu at the menu's scale when there's room; shrunk to fit the height left if it's a bit
   // short; and if there's no real room (small windows) it moves beside the menu, over the dimmed editor.
   const fitScale = room > 0 ? Math.min(menuScale, room / TALK_GAME_H) : 0;
   const side = fitScale < TALK_MIN_SCALE;
-  const scale = side ? Math.min(menuScale, 2) : fitScale;  const [shown, setShown] = useState(0); // characters typed so far
+  // Floating over the animation it's drawn a bit smaller, so more of the animation shows around it.
+  const scale = side ? Math.min(menuScale, 2) : overlay ? fitScale * OVERLAY_SIZE : fitScale;
+  const [shown, setShown] = useState(0); // characters typed so far
   const [frame, setFrame] = useState(0);
   const talking = shown < text.length;
 
@@ -258,18 +342,21 @@ function NaviTalk({ text, scale: menuScale, room }) {
     };
   }, [talking]);
 
-  const w = Math.round(MUG.w * scale), h = Math.round(MUG.h * scale);
+  // Over the animation the portrait is shrunk to the text box's height so the two line up.
+  const mugK = overlay ? 0.88 : 1;
+  const w = Math.round(MUG.w * scale * mugK), h = Math.round(MUG.h * scale * mugK);
   return (
     <div
-      className={`chipm-talk ${side ? 'side' : ''}`}
+      className={`chipm-talk ${side ? 'side' : ''} ${overlay && !side ? 'overlay' : ''}`}
       // Lots of room under the menu (tall windows): centre the window in that space instead of hugging the menu.
-      style={{ '--s': scale, ...(!side && { marginTop: Math.max(6 * scale, (room - (TALK_GAME_H - 6) * scale) / 2) }) }}
+      // (Overlaid on the animation, the overlay container centres it instead.)
+      style={{ '--s': scale, ...(!side && !overlay && { marginTop: Math.max(6 * scale, (room - (TALK_GAME_H - 6) * scale) / 2) }) }}
     >
       <span
         className="chipm-mug"
         style={{ width: w, height: h, backgroundImage: `url(${MUG.src})`, backgroundSize: `${w * MUG.frames}px ${h}px`, backgroundPositionX: -frame * w }}
       />
-      <div className="chipm-bubble" style={{ minHeight: h }}>
+      <div className="chipm-bubble" style={{ minHeight: overlay ? h + 4 : h }}> {/* +4: the portrait's border, so the two are the same height */}
         <span className="chipm-speaker">LAN</span>
         <p>
           {text.slice(0, shown)}
@@ -277,5 +364,28 @@ function NaviTalk({ text, scale: menuScale, room }) {
         </p>
       </div>
     </div>
+  );
+}
+
+// The chip rail: the chip menu's holder on the sidebar's left edge, shown with the menu (it slides in alongside it).
+// Clicking it puts the menu away. RAIL = its size in screen px: width, how far the menu tucks under it, and the top
+// cap above the menu.
+export const RAIL = { w: 18, tuck: 4, top: 12, tab: 13 }; // tab = how far the pull tab sticks out (closed)
+
+export function ChipRail({ open, onToggle }) {
+  return (
+    <button
+      type="button"
+      className={`chip-rail ${open ? 'open' : ''}`}
+      style={{ width: RAIL.w }}
+      title={open ? 'Close chip select (Alt+R)' : 'Chip select (Alt+R)'}
+      aria-label="Chip select"
+      aria-expanded={open}
+      onClick={onToggle}
+    >
+      {/* Grey metal end caps, in the chip menu's colours (the top one lines up with the menu's holder bar). */}
+      <span className="chip-rail-cap top" style={{ height: RAIL.top }} aria-hidden="true" />
+      <span className="chip-rail-cap bottom" style={{ height: RAIL.top }} aria-hidden="true" />
+    </button>
   );
 }

@@ -11,7 +11,7 @@ import BootScreen from './components/BootScreen.jsx';
 import CyberBackground from './components/CyberBackground.jsx';
 import QuickOpen from './components/QuickOpen.jsx';
 import SearchPanel from './components/SearchPanel.jsx';
-import ChipMenu, { MIN_WIDTH as CHIP_MENU_MIN_W } from './components/ChipMenu.jsx';
+import ChipMenu, { ChipRail, MIN_WIDTH as CHIP_MENU_MIN_W, RAIL as CHIP_RAIL } from './components/ChipMenu.jsx';
 import { getStatus as getLsStatus, loadProject, onStatus as onLsStatus, setActiveProject, unloadProject } from './langservice.js';
 
 let notifSeq = 0;
@@ -246,7 +246,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (e.target instanceof Element && e.target.closest('.terminal-panel')) return;
+      // Works everywhere, including the terminal (captured first, so the shell doesn't also get the key).
       const action = shortcutRef.current[e.code];
       if (!action) return;
       e.preventDefault();
@@ -361,12 +361,16 @@ export default function App() {
   // ---- chip menu (opened from the custom gauge) ---------------------------
   // It covers the sidebar, exactly as wide as it. Opening it shows the sidebar if hidden and widens it to
   // at least CHIP_MENU_MIN_W; closing puts both back (unless the sidebar was resized meanwhile).
+  // CHIP_MENU_AT: 'editor' = it slides in over the editor's left edge (sidebar stays as it is, visible);
+  // 'sidebar' = it covers the sidebar exactly (widening / showing the sidebar as needed).
+  const CHIP_MENU_AT = 'sidebar';
   const [chipOpen, setChipOpen] = useState(false);
   const [gaugeRecharge, setGaugeRecharge] = useState(0);
   const chipRestore = useRef(null); // { width, hidden, setWidth } to put back on close
   const openChips = useCallback(() => {
     if (chipOpen) return;
-    const w = Math.max(sidebarWidth, CHIP_MENU_MIN_W);
+    if (CHIP_MENU_AT === 'editor') return setChipOpen(true);
+    const w = Math.max(sidebarWidth, CHIP_MENU_MIN_W + CHIP_RAIL.w - CHIP_RAIL.tuck); // rail + menu at >= 2x
     chipRestore.current = { width: sidebarWidth, hidden: sidebarHidden, setWidth: w };
     if (w !== sidebarWidth) setSidebarWidth(w);
     if (sidebarHidden) setSidebarHidden(false);
@@ -624,7 +628,9 @@ export default function App() {
       <div className="app">
       <div className="body">
         {chipOpen && <div className="chip-dim" />}
-        <div className={`sidebar ${chipOpen ? 'chips-open' : ''}`} style={{ width: sidebarWidth, display: sidebarHidden ? 'none' : undefined }}>
+        <div className={`sidebar ${chipOpen && CHIP_MENU_AT === 'sidebar' ? 'chips-open' : ''}`} style={{ width: sidebarWidth, display: sidebarHidden ? 'none' : undefined }}>
+          {/* Chip rail: slides in with the chip menu (it's the menu's holder); click it to put the menu away. */}
+          {chipOpen && CHIP_MENU_AT === 'sidebar' && <ChipRail open onToggle={toggleChips} />}
           {sidebarView === 'search' && (
             <SearchPanel projects={projects} currentProject={currentProject} seed={searchSeed} onOpenAt={openAt} onClose={closeSearch} />
           )}
@@ -650,10 +656,21 @@ export default function App() {
             />
             </div>
           )}
-          <ChipMenu open={chipOpen} width={sidebarWidth} projects={projects} onClose={closeChips} onRun={runChips} />
+          {CHIP_MENU_AT === 'sidebar' && (
+            <ChipMenu
+              open={chipOpen}
+              width={sidebarWidth - CHIP_RAIL.w + CHIP_RAIL.tuck}
+              left={CHIP_RAIL.w - CHIP_RAIL.tuck}
+              top={CHIP_RAIL.top}
+              projects={projects}
+              onClose={closeChips}
+              onRun={runChips}
+            />
+          )}
         </div>
         {!sidebarHidden && <div className="resizer-x" onMouseDown={startSidebarDrag} />}
-        <div className="main">
+        <div className={`main ${chipOpen && CHIP_MENU_AT === 'editor' ? 'chips-open' : ''}`}>
+          {CHIP_MENU_AT === 'editor' && <ChipMenu open={chipOpen} width={CHIP_MENU_MIN_W} projects={projects} onClose={closeChips} onRun={runChips} />}
           <EditorArea
             tabs={tabs}
             activePath={activePath}

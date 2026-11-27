@@ -248,7 +248,7 @@ button:disabled { opacity: 0.6; cursor: default; }
    3-frame animation. Floats between the PET and the background's tower, level with the PET. */
 .topbar { position: relative; }
 .cg {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, calc(-50% + 2px)); /* centred */
+  position: absolute; left: 52%; top: 50%; transform: translate(-50%, calc(-50% + 2px)); /* centred at 52% (nudged right of middle; 50% = true centre) */
   padding: 0; background: none; border: none; cursor: default;
 }
 .cg:hover:not(:disabled) { border: none; }
@@ -261,39 +261,169 @@ button:disabled { opacity: 0.6; cursor: default; }
 .sidebar { position: relative; } /* the chip menu covers it */
 .body { position: relative; }
 .sidebar.chips-open { z-index: 26; } /* above the dim layer */
+.main.chips-open { z-index: 26; } /* chip menu over the editor: above the dim layer */
+/* Cyan outlines like the app panel's edge, one around the menu and one around the animation area. Drawn on the
+   inside edge so the app panel can't clip them. (Over the editor the column also gets a glow + shadow.) */
+.chipm-frame::after {
+  content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(79, 195, 255, 0.9), inset 0 0 6px rgba(79, 195, 255, 0.35);
+}
+.main .chipm { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 0 22px rgba(79, 195, 255, 0.35), 10px 0 26px rgba(0, 0, 0, 0.55); }
 /* Only the chip menu shows in the sidebar while it's open (explorer, apps list etc. fade out). */
-.sidebar.chips-open > :not(.chipm) { visibility: hidden; }
+.sidebar.chips-open > :not(.chipm):not(.chip-rail) { visibility: hidden; }
 /* Dims everything else while the chip menu is up, brightest near the menu. */
 .chip-dim {
   position: absolute; inset: 0; z-index: 25; pointer-events: none;
   background:
-    radial-gradient(ellipse at 0% 30%, rgba(79, 195, 255, 0.10), transparent 55%),
-    rgba(2, 6, 16, 0.6);
+    radial-gradient(ellipse at 0% 30%, rgba(79, 195, 255, 0.08), transparent 55%),
+    rgba(2, 6, 16, 0.3);
   animation: chip-dim-in 0.18s ease-out;
 }
 @keyframes chip-dim-in { from { opacity: 0; } }
 .chipm {
   position: absolute; left: 0; top: 0; z-index: 30; /* exactly the sidebar's width (ChipMenu scales to it) */
-  animation: chipm-in 0.16s ease-out;
 }
+/* The chip rail: always on the sidebar's left edge (a dark metal rail with a screw at each end and a recessed slot
+   mouth lit by a cyan slit). It's a button: click it for chip select; the menu slides out of its slit. */
+.chipm { display: flex; align-items: stretch; }
+.chipm-col { flex: none; }
+.chip-rail {
+  --s: 2;
+  position: absolute; left: 0; top: 0; bottom: 0; z-index: 40;
+  padding: 0; border: none; border-radius: 0; cursor: pointer;
+  background:
+    linear-gradient(90deg, rgba(111, 143, 196, var(--ra)) 0%, rgba(61, 90, 146, var(--ra)) 30%, rgba(35, 55, 94, var(--ra)) 65%, rgba(14, 24, 48, var(--ra)) 100%);
+  --ra: 1;
+  /* bright cyan edge + glow: it's a feature, not trim */
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.35), 0 0 10px rgba(79, 195, 255, 0.3), 3px 0 8px rgba(0, 0, 0, 0.7);
+  transition: filter 0.15s;
+}
+.chip-rail { animation: chip-rail-in 0.22s ease-out; }
+@keyframes chip-rail-in { from { transform: translateX(-100%); } } /* slides in from the left edge with the menu */
+.chip-rail:hover:not(:disabled) { border: none; filter: brightness(1.25); }
+/* Grey trim down the rail's right side, in the chip menu's edge colours: the blue rail steps to grey, then the
+   menu (whose left edge tucks under this trim) carries on in the same grey. */
+.chip-rail::before {
+  content: ''; position: absolute; top: 12px; bottom: 12px; right: 0; width: 5px; /* top/bottom = the caps */
+  background: linear-gradient(90deg, #85858e 0 1px, #b9bfce 1px, #e6e8f2 55%, #c9cedd 100%);
+  box-shadow: -1px 0 0 rgba(0, 0, 0, 0.35);
+}
+.chip-rail.open { filter: brightness(1.12); }
+/* Rail end caps: the holder bar's metal (same grey, same groove), so the top cap and the holder read as one
+   continuous bracket; the bottom cap mirrors it. */
+.chip-rail-cap {
+  position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none;
+}
+.chip-rail-cap.top {
+  top: 0;
+  background:
+    linear-gradient(180deg, transparent 0 38%, rgba(110, 118, 138, 0.6) 38% 48%, rgba(255, 255, 255, 0.8) 48% 58%, transparent 58%),
+    linear-gradient(180deg, #eef0f8 0%, #d8d8e8 55%, #b9bfce 100%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #85858e, 0 1px 0 #282828;
+}
+.chip-rail-cap.bottom { /* same shape and shading as the top cap */
+  bottom: 0;
+  background:
+    linear-gradient(180deg, transparent 0 38%, rgba(110, 118, 138, 0.6) 38% 48%, rgba(255, 255, 255, 0.8) 48% 58%, transparent 58%),
+    linear-gradient(180deg, #eef0f8 0%, #d8d8e8 55%, #b9bfce 100%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #85858e, 0 -1px 0 #282828;
+}/* Holder bar above the chip menu: the same grey metal, with a groove along it and tick marks, joining the rail's
+   top cap so the rail + bar read as the bracket the menu hangs from. */
+.chipm-holder {
+  position: absolute; left: 0; right: 0; z-index: 2; border-radius: 0 5px 0 0;
+  background:
+    linear-gradient(180deg, transparent 0 38%, rgba(110, 118, 138, 0.6) 38% 48%, rgba(255, 255, 255, 0.8) 48% 58%, transparent 58%),
+    repeating-linear-gradient(90deg, transparent 0 15px, rgba(110, 118, 138, 0.35) 15px 16px),
+    linear-gradient(180deg, #eef0f8 0%, #d8d8e8 55%, #b9bfce 100%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #85858e, 0 1px 0 #282828, inset -1px 0 0 rgba(79, 195, 255, 0.9);
+}
+.chipm-holder::after { /* status light at the right end */
+  content: ''; position: absolute; right: 8px; top: 50%; width: 5px; height: 5px; transform: translateY(-50%);
+  border-radius: 50%; background: #8fe3ff; box-shadow: 0 0 6px #4fc3ff;
+}
+.chip-rail-tab {
+  position: absolute; left: 100%; top: 50%; height: 54px; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; line-height: 1; color: #bfeaff; text-shadow: 0 0 6px #4fc3ff, 0 0 2px #4fc3ff;
+  background: linear-gradient(90deg, #2a4170, #3d5a92 60%, #4f6fa8);
+  border-radius: 0 7px 7px 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), inset -1px 0 0 rgba(79, 195, 255, 0.7), 0 0 8px rgba(79, 195, 255, 0.4), 2px 2px 5px rgba(0, 0, 0, 0.6);
+  transition: transform 0.2s ease, opacity 0.2s;
+  animation: chip-tab-nudge 2.4s ease-in-out infinite;
+}
+.chip-rail:hover .chip-rail-tab { color: #fff; filter: brightness(1.2); }
+@keyframes chip-tab-nudge { 0%, 70%, 100% { padding-left: 0; } 80% { padding-left: 4px; } 90% { padding-left: 0; } }
+.chip-rail.open .chip-rail-tab { transform: translate(-100%, -50%); opacity: 0; animation: none; } /* tucks in while open */
 .chipm-frame { /* the menu art, with its corners rounded */
-  position: relative; overflow: hidden;
+  position: relative; z-index: 1; overflow: hidden; /* above the animation tucked under its bottom edge */
+  animation: chipm-slide-out 0.36s cubic-bezier(0.2, 0.85, 0.25, 1.08) backwards;
   filter: drop-shadow(6px 0 14px rgba(0, 0, 0, 0.75)) drop-shadow(0 0 10px rgba(79, 195, 255, 0.35));
 }
-.chipm-inner { position: absolute; left: 0; background-repeat: no-repeat; background-size: 100% 100%; image-rendering: pixelated; }
+.chipm-inner { position: absolute; left: 0; background-repeat: no-repeat; background-size: 100% 100%; image-rendering: auto; } /* hi-res art: smooth scaling */
 
 /* Dialogue window under the menu: Lan's mugshot + a Battle-Network text box. --s = the menu's scale. */
 .chipm-talk {
   display: flex; align-items: flex-start; gap: calc(var(--s) * 4px);
   margin: calc(var(--s) * 6px) calc(var(--s) * 3px) 0;
-  animation: chipm-talk-in 0.2s ease-out 0.08s both;
+  animation: chipm-talk-in 0.2s ease-out 0.38s both;
 }
 @keyframes chipm-talk-in { from { transform: translateY(8px); opacity: 0; } }
+/* Looping animation under the menu (alternative to the dialogue). */
+.chipm-loop-wrap { position: relative; --s: 2; } /* no z-index: its layers stack against the menu frame (z 1) */
+.chipm-loop { /* fills the sidebar under the menu, no border; under the menu */
+  position: absolute; inset: 0; z-index: 0; overflow: hidden;
+  border-radius: calc(var(--s) * 2.5px); /* same rounding as the menu and the rail (its top tucks under the menu) */
+  animation: chipm-loop-in 0.25s ease-out 0.3s both; /* after the menu has slid out */
+}
+/* Frame in the chip menu's colours, drawn on the inside edge: dark outline, steel-blue bezel, dark inner edge,
+   soft inner shadow. Above the animation and its tall-mode shading. */
+.chipm-loop::before { /* just a thin cyan outline and a soft inner shade, so the animation shows edge to edge */
+  content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(79, 195, 255, 0.9), inset 0 0 calc(var(--s) * 6px) rgba(2, 8, 24, 0.45);
+}
+.chipm-loop > span { z-index: 0; }
+@keyframes chipm-loop-in { from { opacity: 0; } }
+.chipm-loop > span { position: absolute; inset: 0; background-repeat: no-repeat; image-rendering: auto; }
+/* Lan's dialogue floating over the animation, centred in the visible part. */
+/* Grey bar across the bottom window, meeting the top of the corner post (same thickness and metal). */
+.chipm-loop-cross {
+  position: absolute; left: 0; right: 0; z-index: 3; pointer-events: none;
+  background: linear-gradient(180deg, #eef0f8 0%, #d8d8e8 50%, #9aa3b6 100%);
+  box-shadow: inset 0 -1px 0 #85858e, 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+/* Lower-right corner piece: a tall, thin grey post (most of the window's height) standing on the bottom bar (same metal as the caps/holder). */
+.chipm-loop-corner {
+  position: absolute; right: 0; height: calc(85% - 2px); z-index: 3; pointer-events: none;
+  border-radius: 0;
+  background: linear-gradient(90deg, #85858e 0 1px, #b9bfce 1px, #eef0f8 45%, #d8d8e8 70%, #9aa3b6 100%);
+  box-shadow: inset 0 1px 0 #fff, -1px 0 0 rgba(0, 0, 0, 0.35);
+}
+/* Animation area: a cap-style bar along the bottom, matching the chip rail's bottom cap. */
+.chipm-loop-base {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; pointer-events: none;
+  background:
+    linear-gradient(180deg, transparent 0 38%, rgba(110, 118, 138, 0.6) 38% 48%, rgba(255, 255, 255, 0.8) 48% 58%, transparent 58%),
+    linear-gradient(180deg, #eef0f8 0%, #d8d8e8 55%, #b9bfce 100%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #85858e, 0 -1px 0 #282828;
+}
+.chipm-loop-over { position: absolute; left: 0; z-index: 4; display: flex; align-items: center; } /* above the menu */
+/* Tall (full-screen) windows: the dialogue sits at the bottom like an RPG text bar, the animation fills the
+   space above it, darkening toward the bottom so the dialogue sits into it. */
+.chipm-loop-wrap.tall .chipm-loop-over { align-items: flex-end; padding-bottom: 6px; }
+.chipm-loop-wrap.tall .chipm-loop::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(2, 6, 16, 0.25) 0%, transparent 18%, transparent 45%, rgba(2, 6, 16, 0.7) 100%);
+}
+.chipm-talk.overlay { flex: 1; margin: 0 6px 0 calc(var(--s) * 5px); align-items: flex-end; } /* text box flush with the right edge; its top sits a bit lower than the portrait's */
+.chipm-talk.overlay .chipm-mug, .chipm-talk.overlay .chipm-bubble { box-shadow: 0 0 0 calc(var(--s) * 1px) #9fd8ff, 0 4px 16px rgba(0, 0, 0, 0.75); }
 /* Small windows: no room under the menu, so it sits to the right of it, level with its lower half. */
 .chipm-talk.side {
   position: absolute; left: calc(100% + 14px); bottom: 12%; width: calc(var(--s) * 150px); margin: 0;
 }
 .sidebar.chips-open { overflow: visible; } /* never clip the menu's bottom edge on short windows */
+/* The app panel's left and top outline would show as lines along the menu: drop them while the menu is open,
+   so the menu (and the animation under it) run to the panel's edges. */
+.app:has(.sidebar.chips-open) { border-left-width: 0; border-top-width: 0; }
 .chipm-mug {
   flex: none; background-repeat: no-repeat; image-rendering: auto;
   border: calc(var(--s) * 1.5px) solid #1b2b4a; border-radius: calc(var(--s) * 2.5px);
@@ -302,24 +432,37 @@ button:disabled { opacity: 0.6; cursor: default; }
 }
 .chipm-bubble {
   position: relative; flex: 1; min-width: 0; box-sizing: border-box;
-  padding: calc(var(--s) * 6px) calc(var(--s) * 5px) calc(var(--s) * 4px);
+  padding: max(13px, calc(var(--s) * 7px)) calc(var(--s) * 5px) calc(var(--s) * 4px); /* top clears the LAN tag */
   background: linear-gradient(180deg, #f6f9ff, #dfe9f8);
   border: calc(var(--s) * 1.5px) solid #1b2b4a; border-radius: calc(var(--s) * 2.5px);
   box-shadow: inset 0 0 0 calc(var(--s) * 1px) #9fb6d8, 0 6px 14px rgba(0, 0, 0, 0.6);
 }
-.chipm-speaker {
-  position: absolute; top: calc(var(--s) * -6px); left: calc(var(--s) * 4px);
-  padding: 0 calc(var(--s) * 3px); font-family: 'Silkscreen', monospace; font-size: max(9px, calc(var(--s) * 5.5px));
-  color: #fff; background: #2a7fff; border: calc(var(--s) * 1px) solid #1b2b4a; border-radius: calc(var(--s) * 1.5px);
+.chipm-speaker { /* the LAN name tag: bright so it reads at a glance */
+  position: absolute; z-index: 1; top: calc(var(--s) * -7px); left: calc(var(--s) * 4px);
+  padding: 0 calc(var(--s) * 3.5px); font-family: 'Silkscreen', monospace; font-size: max(10px, calc(var(--s) * 6px));
+  line-height: 1.35; letter-spacing: 1px; color: #fff;
+  text-shadow: 1px 0 0 #0b2a6b, -1px 0 0 #0b2a6b, 0 1px 0 #0b2a6b, 0 -1px 0 #0b2a6b;
+  background: linear-gradient(180deg, #6cc6ff, #2a8bff); border: calc(var(--s) * 1px) solid #e8f6ff; border-radius: calc(var(--s) * 1.5px);
+  box-shadow: 0 0 0 1px #0b2a6b, 0 0 8px rgba(108, 198, 255, 0.8);
 }
 .chipm-bubble p {
-  margin: 0; font-family: 'Pixelify Sans', monospace; font-size: max(13px, calc(var(--s) * 8px)); line-height: 1.2; /* readable even when the window is shrunk */
+  margin: 0; font-family: 'Pixelify Sans', monospace; font-size: max(12px, calc(var(--s) * 8px)); line-height: 1.2; /* readable even when the window is shrunk */
   color: #14203a; overflow-wrap: anywhere;
 }
 .chipm-caret { animation: cg-blink 0.5s steps(1, end) infinite; color: #2a7fff; }
 @keyframes cg-blink { 50% { opacity: 0; } }
-@keyframes chipm-in { from { transform: translateX(-30px); opacity: 0; } }
+/* Slides out of the slot to the right: moved left by its own width and clipped at the slot line, both easing to rest. */
+@keyframes chipm-slide-out { from { transform: translateX(-100%); clip-path: inset(0 0 0 100%); } to { transform: none; clip-path: inset(0); } }
 .chipm-art { position: absolute; background-repeat: no-repeat; image-rendering: auto; }
+/* Recessed screen bezel over the chip art (the art covers the window's own edge). */
+.chipm-art::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 calc(var(--s) * 1px) #0c1424,
+    inset 0 0 0 calc(var(--s) * 1.5px) rgba(255, 255, 255, 0.28),
+    inset 0 calc(var(--s) * 2px) calc(var(--s) * 5px) rgba(0, 0, 0, 0.55),
+    inset 0 0 calc(var(--s) * 6px) rgba(0, 0, 0, 0.35);
+}
 .chipm-name { /* the chip's name, across the bottom of the art window */
   position: absolute; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-family: 'Silkscreen', monospace; letter-spacing: 1px; color: #fff; text-shadow: 1px 1px 0 #000;
