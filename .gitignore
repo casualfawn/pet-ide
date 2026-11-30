@@ -8,6 +8,18 @@ dist/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.local
+secrets/
+credentials*.json
+# Teams integration (docs/teams-integration.md): token cache / local data, if ever kept in the repo
+*.db
+*.sqlite
+# Claude Code: personal permissions (the shared .claude/settings.json is fine to commit)
+.claude/settings.local.json
 
 # Logs
 *.log
