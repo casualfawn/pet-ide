@@ -414,6 +414,11 @@ button:disabled { opacity: 0.6; cursor: default; }
   content: ''; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, rgba(2, 6, 16, 0.25) 0%, transparent 18%, transparent 45%, rgba(2, 6, 16, 0.7) 100%);
 }
+/* 'fill' mode: no animation; a dark panel holding Lan's dialogue, which fills it (bottom-aligned, like an RPG text bar). */
+.chipm-loop-wrap.fill .chipm-loop { background: radial-gradient(ellipse at 50% 100%, #10305e, #050c1c 75%); }
+.chipm-loop-wrap.fill .chipm-loop-over { align-items: flex-end; }
+.chipm-talk.fill { flex: none; align-items: flex-end; box-sizing: border-box; animation-delay: 0.3s; }
+.chipm-talk.fill .chipm-bubble { align-self: flex-end; padding: max(11px, calc(var(--s) * 6px)) calc(var(--s) * 4px) calc(var(--s) * 2.5px); } /* grows upward if the text needs more lines than the portrait is tall */
 .chipm-talk.overlay { flex: 1; margin: 0 6px 0 calc(var(--s) * 5px); align-items: flex-end; } /* text box flush with the right edge; its top sits a bit lower than the portrait's */
 .chipm-talk.overlay .chipm-mug, .chipm-talk.overlay .chipm-bubble { box-shadow: 0 0 0 calc(var(--s) * 1px) #9fd8ff, 0 4px 16px rgba(0, 0, 0, 0.75); }
 /* Small windows: no room under the menu, so it sits to the right of it, level with its lower half. */

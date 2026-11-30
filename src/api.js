@@ -6,6 +6,10 @@ async function json(res) {
     } catch { /* not json */ }
     throw new Error(msg);
   }
+  // An /api route the running server doesn't have (it predates the route) falls through to the page's HTML.
+  if (!(res.headers.get('content-type') || '').includes('json')) {
+    throw new Error('the server is out of date. Restart it (npm run dev) to load this feature');
+  }
   return res.json();
 }
 
@@ -24,7 +28,8 @@ export const api = {
   pickFolder: () => post('/api/pick-folder', {}),
   info: () => fetch('/api/info').then(json),
   gitStatus: (p) => fetch(`/api/git/status?path=${q(p)}`).then(json),
-  gitShow: (root, rel) => fetch(`/api/git/show?root=${q(root)}&rel=${q(rel)}`).then(json),
+  reviewTargets: (p) => fetch(`/api/git/review-targets?path=${q(p)}`).then(json),
+  gitShow:(root, rel) => fetch(`/api/git/show?root=${q(root)}&rel=${q(rel)}`).then(json),
   codeFiles: (root) => fetch(`/api/code/files?root=${q(root)}`).then(json),
   search: (opts) => post('/api/code/search', opts),
   tsProject: (root) => fetch(`/api/code/tsproject?root=${q(root)}`).then(json),

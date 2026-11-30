@@ -12,6 +12,8 @@ import CyberBackground from './components/CyberBackground.jsx';
 import QuickOpen from './components/QuickOpen.jsx';
 import SearchPanel from './components/SearchPanel.jsx';
 import ChipMenu, { ChipRail, MIN_WIDTH as CHIP_MENU_MIN_W, RAIL as CHIP_RAIL } from './components/ChipMenu.jsx';
+import { reviewCommand } from './reviewTargets.js';
+import { useReviewWatch, verdictLevel } from './reviewWatch.js';
 import { getStatus as getLsStatus, loadProject, onStatus as onLsStatus, setActiveProject, unloadProject } from './langservice.js';
 
 let notifSeq = 0;
@@ -213,9 +215,11 @@ export default function App() {
       if (n.action?.type === 'teams') {
         openApp('teams');
         teams.requestOpen(n.action.convId);
+      } else if (n.action?.type === 'file') {
+        openFile(n.action.path);
       }
     },
-    [openApp],
+    [openApp, openFile],
   );
 
   const tabsRef = useRef(tabs);
@@ -389,16 +393,22 @@ export default function App() {
   // OK in the chip menu: run the chosen Claude skill on each chosen repo, each in its own terminal tab
   // (an interactive `claude "/<skill>"` session in that repo, so you can watch and answer it).
   const [termRun, setTermRun] = useState(null);
+  // A finished /review-mega report: PET alert with the verdict; clicking it opens the report.
+  const watchReviews = useReviewWatch((run, rep) => {
+    notify(verdictLevel(rep.verdict), `${run.label} done`, rep.verdict || 'Report written', { type: 'file', path: rep.path });
+    setPetAlerts((n) => n + 1);
+  });
   const runChips = useCallback(
     (jobs) => {
       setTermRun({
         t: Date.now(),
-        jobs: jobs.map((j) => ({ cwd: j.path, command: `claude "/${j.skill}"`, label: `${j.skillName}: ${j.repo}` })),
+        jobs: jobs.map((j) => ({ cwd: j.target.cwd, command: reviewCommand(j.skill, j.target.args), label: `${j.skillName}: ${j.target.name}` })),
       });
-      for (const j of jobs) notify('info', `${j.skillName} started`, `/${j.skill} on ${j.repo}`);
+      for (const j of jobs) notify('info', `${j.skillName} started`, `/${j.skill} ${j.target.args} on ${j.target.name}`);
+      watchReviews(jobs.map((j) => ({ label: `${j.skillName}: ${j.target.name}`, keys: j.target.reportKeys })));
       setGaugeRecharge((r) => r + 1);
     },
-    [notify],
+    [notify, watchReviews],
   );
 
   // Ctrl+B toggles the sidebar (not while typing in the terminal).

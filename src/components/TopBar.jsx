@@ -146,7 +146,7 @@ export default function TopBar({ status, notifications, setNotifications, projec
                       onNotificationClick?.(n);
                       setPetOpen(false);
                     }}
-                    title={n.action ? 'Open conversation' : undefined}
+                    title={n.action ? (n.action.type === 'file' ? 'Open report' : 'Open conversation') : undefined}
                   >
                     <div className="pet-item-title">{n.title}</div>
                     {n.message && <div className="pet-item-msg">{n.message}</div>}

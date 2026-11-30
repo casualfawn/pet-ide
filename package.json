@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node server/index.js",
     "build": "vite build",
-    "start": "vite build && node server/index.js --prod"
+    "start": "vite build && node server/index.js --prod",
+    "install-skills": "node scripts/install-skills.mjs"
   },
   "dependencies": {
     "@eslint/js": "^9.39.5",

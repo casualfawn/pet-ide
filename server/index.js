@@ -214,6 +214,77 @@ app.get('/api/git/status', async (req, res) => {
   res.json({ isRepo: true, root: top, branch, files });
 });
 
+// What /review-mega can review in the repo containing `path` (read-only):
+//  - every worktree of the repo: its branch, uncommitted change count, and commits not yet pushed;
+//  - the repo's open GitHub PRs (via gh; empty if gh is missing, not logged in, or there's no GitHub remote).
+const gh = (cwd, args) =>
+  new Promise((resolve, reject) => {
+    execFile('gh', args, { cwd, timeout: 10000, windowsHide: true, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        err.message = (stderr || err.message).trim();
+        return reject(err);
+      }
+      resolve(stdout);
+    });
+  });
+app.get('/api/git/review-targets', async (req, res) => {
+  const dir = absPath(req.query.path);
+  let common;
+  try {
+    common = path.resolve(dir, (await git(dir, ['rev-parse', '--git-common-dir'])).trim());
+  } catch {
+    return res.json({ isRepo: false });
+  }
+  // Worktrees ("git worktree list --porcelain": blocks of "worktree <path>", "HEAD <sha>", "branch refs/heads/x" | "detached").
+  const worktrees = [];
+  for (const block of (await git(dir, ['worktree', 'list', '--porcelain'])).split(/\r?\n\r?\n/)) {
+    const wt = {};
+    for (const line of block.split(/\r?\n/)) {
+      const [k, ...v] = line.split(' ');
+      if (k === 'worktree') wt.path = path.resolve(v.join(' '));
+      else if (k === 'HEAD') wt.head = v[0];
+      else if (k === 'branch') wt.branch = v.join(' ').replace(/^refs\/heads\//, '');
+      else if (k === 'detached') wt.detached = true;
+      else if (k === 'bare') wt.bare = true;
+      else if (k === 'prunable') wt.prunable = true;
+    }
+    if (wt.path && !wt.bare && !wt.prunable) worktrees.push(wt);
+  }
+  const main = worktrees[0]?.path || path.dirname(common);
+  await Promise.all(
+    worktrees.map(async (wt) => {
+      try {
+        const st = await git(wt.path, ['status', '--porcelain=v1', '-b', '-uall']);
+        const [head, ...rest] = st.split(/\r?\n/);
+        wt.changes = rest.filter(Boolean).length;
+        wt.upstream = (head.match(/\.\.\.(\S+)/) || [])[1] || null;
+        wt.ahead = Number((head.match(/ahead (\d+)/) || [])[1] || 0);
+      } catch {
+        wt.changes = 0;
+        wt.ahead = 0;
+      }
+    }),
+  );
+  let remote = null;
+  try {
+    remote = (await git(main, ['remote', 'get-url', 'origin'])).trim();
+  } catch { /* no origin */ }
+  let defaultBranch = null;
+  try {
+    defaultBranch = (await git(main, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).trim().replace(/^origin\//, '');
+  } catch { /* unknown */ }
+  let prs = [];
+  let ghError = null;
+  if (remote && /github/i.test(remote)) {
+    try {
+      prs = JSON.parse(await gh(main, ['pr', 'list', '--state', 'open', '--limit', '30', '--json', 'number,title,headRefName,baseRefName,url,isDraft,author']));
+    } catch (e) {
+      ghError = e.message.split('\n')[0];
+    }
+  }
+  res.json({ isRepo: true, root: main, name: path.basename(main), remote, defaultBranch, worktrees, prs, ghError });
+});
+
 // Content of a file at HEAD (empty string if it doesn't exist there).
 app.get('/api/git/show', async (req, res) => {
   const top = absPath(req.query.root);
@@ -359,6 +430,9 @@ server.on('upgrade', (req, socket, head) => {
   }
   target.handleUpgrade(req, socket, head, (ws) => target.emit('connection', ws, req));
 });
+
+// Unknown /api routes: a JSON 404, not the page's HTML.
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route' }));
 
 if (PROD) {
   const dist = path.join(ROOT, 'dist');
