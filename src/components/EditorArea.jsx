@@ -117,7 +117,7 @@ export default function EditorArea({
   useEffect(() => {
     const editor = monaco.editor.create(hostRef.current, {
       model: null,
-      theme: 'net-navi',
+      theme: 'workbench-dark',
       automaticLayout: true,
       fontFamily: FONT,
       fontSize: loadLocal('pet.editorFontSize', EDITOR_FONT_SIZE),
@@ -197,7 +197,7 @@ export default function EditorArea({
       diffHostRef.current.appendChild(node);
       diffNodeRef.current = node;
       diffEditorRef.current = monaco.editor.createDiffEditor(node, {
-        theme: 'net-navi',
+        theme: 'workbench-dark',
         automaticLayout: true,
         fontFamily: FONT,
         fontSize: loadLocal('pet.editorFontSize', DIFF_FONT_SIZE),
@@ -550,7 +550,7 @@ export default function EditorArea({
           )}
         {!activePath && (
           <div className="editor-empty">
-            <div className="editor-empty-title">PET IDE</div>
+            <div className="editor-empty-title">Workbench</div>
             <div>Open a file from the workspace to start editing.</div>
             <div className="keys">Alt+O open file · Alt+F search · F12 go to definition</div>
             <div className="keys">Ctrl+S save · Alt+T terminal · Alt+A / Alt+D switch tabs · Alt+W close tab</div>

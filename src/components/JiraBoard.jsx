@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 // The JIRA tab of the bottom panel: the board's columns (from Jira's own board configuration), drag a card to
-// another column to move it in Jira. Clicking a card jacks into its work item (its terminals; megadev the first time).
+// another column to move it in Jira. Clicking a card opens its work item (its terminals; megadev the first time).
 
 const TYPE_GLYPH = { bug: '✹', story: '◆', epic: '⬢', task: '■', subtask: '▪', 'sub-task': '▪' };
 const glyph = (type) => TYPE_GLYPH[String(type || '').toLowerCase()] || '■';
@@ -11,7 +11,7 @@ const ago = (t) => {
   return s < 10 ? 'just now' : s < 60 ? `${s}s ago` : `${Math.round(s / 60)}m ago`;
 };
 
-export default function JiraBoard({ jira, mine, setMine, sessions, onJackIn }) {
+export default function JiraBoard({ jira, mine, setMine, sessions, onOpenTicket }) {
   const { data, issues, boards, boardId, setBoardId, error, loading, refresh, move } = jira;
   const [drag, setDrag] = useState(null); // key being dragged
   const [over, setOver] = useState(null); // column name hovered while dragging
@@ -20,7 +20,7 @@ export default function JiraBoard({ jira, mine, setMine, sessions, onJackIn }) {
     return <div className="jira-empty">Jira isn&apos;t set up: add JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN to <code>.env</code>.</div>;
   }
   if (!data) {
-    return <div className="jira-empty">{error ? <span className="jira-error">{error}</span> : 'Jacking in to Jira…'}</div>;
+    return <div className="jira-empty">{error ? <span className="jira-error">{error}</span> : 'Loading Jira…'}</div>;
   }
 
   const shown = mine ? issues.filter((i) => i.assignee?.me) : issues;
@@ -94,8 +94,8 @@ export default function JiraBoard({ jira, mine, setMine, sessions, onJackIn }) {
                         setDrag(null);
                         setOver(null);
                       }}
-                      onClick={() => onJackIn(i)}
-                      title={`${i.key}: ${i.summary}\n${i.status}${i.parent ? `\nParent: ${i.parent.key} ${i.parent.summary}` : ''}\n\nClick: jack in (terminals for this ticket) · Drag: move it in Jira`}
+                      onClick={() => onOpenTicket(i)}
+                      title={`${i.key}: ${i.summary}\n${i.status}${i.parent ? `\nParent: ${i.parent.key} ${i.parent.summary}` : ''}\n\nClick: open this ticket's terminals · Drag: move it in Jira`}
                     >
                       <div className="jira-card-top">
                         <span className={`jira-type t-${String(i.type).toLowerCase()}`}>{glyph(i.type)}</span>

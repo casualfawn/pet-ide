@@ -4,26 +4,28 @@ import { FitAddon } from '@xterm/addon-fit';
 import { api, baseName, isInside, loadLocal, projectColor, saveLocal } from '../api.js';
 import { isActive, isBranchName, useJiraBoard } from '../jira.js';
 import JiraBoard from './JiraBoard.jsx';
-import NaviSprite from './NaviSprite.jsx';
 
 const THEME = {
-  background: 'rgba(0, 0, 0, 0)', // panel's --term-bg shows through
+  background: '#1c1c1c',
   // Invisible scrollbar (wheel/keyboard scrolling still works).
   scrollbarSliderBackground: 'rgba(0, 0, 0, 0)',
   scrollbarSliderHoverBackground: 'rgba(0, 0, 0, 0)',
   scrollbarSliderActiveBackground: 'rgba(0, 0, 0, 0)',
-  foreground: '#d6ecff',
-  cursor: '#7fd8ff',
-  selectionBackground: '#1f4b7a',
-  black: '#0a1424',
-  blue: '#3d9bff',
-  cyan: '#4fe3ff',
-  green: '#47e07a',
-  yellow: '#ffd84a',
-  red: '#ff5a5a',
-  magenta: '#d27bff',
-  white: '#d6ecff',
-  brightBlack: '#4c6a8c',
+  foreground: '#e6e6e6',
+  cursor: '#ff413b',
+  cursorAccent: '#1c1c1c',
+  selectionBackground: '#5a5a5a',
+  black: '#222222',
+  red: '#ff5f56',
+  green: '#6cc785',
+  yellow: '#e5c07b',
+  blue: '#6ea8fe',
+  magenta: '#c792ea',
+  cyan: '#56c8d8',
+  white: '#e6e6e6',
+  brightBlack: '#7a7a7a',
+  brightRed: '#ff413b',
+  brightWhite: '#ffffff',
 };
 
 function TerminalView({ cwd, visible, onTitle, initialInput }) {
@@ -38,7 +40,6 @@ function TerminalView({ cwd, visible, onTitle, initialInput }) {
       fontSize: 13,
       cursorBlink: true,
       scrollback: 10000,
-      allowTransparency: true,
       theme: THEME,
     });
     const fit = new FitAddon();
@@ -124,7 +125,7 @@ function TerminalView({ cwd, visible, onTitle, initialInput }) {
 let termSeq = 0;
 
 // ---- work items: terminals that belong to a Jira ticket ------------------------------------------------------
-// Clicking a ticket (JIRA board or the bar) "jacks in": its own group of terminals, shown on their own (scope).
+// Clicking a ticket (JIRA board or the bar) opens it: its own group of terminals, shown on their own (scope).
 // The first time it starts `claude --session-id <uuid> "/megadev KEY"` in the ticket's repo; the group's tabs are
 // saved (pet.workItems) so after a reload they come back: shells in the same folder, Claude tabs resumed with
 // `claude --resume <uuid>`.
@@ -211,7 +212,7 @@ function DevSetup({ setup, setSetup, projects, onStart }) {
               Cancel
             </button>
             <button type="submit" className="setup-go" disabled={!ok}>
-              Jack in: start megadev
+              Start development
             </button>
           </div>
         </form>
@@ -230,7 +231,6 @@ export default function TerminalPanel({ open, setOpen, cwd, run, devStart, proje
   // Starting dev work on a ticket: { issue, repo (null = pick one), base } while the "repo / base branch" prompt is up.
   const [setup, setSetup] = useState(null);
   const panelRef = useRef(null);
-  const [fire, setFire] = useState(0);
   const jira = useJiraBoard({ notify });
   const items = useRef(loadLocal(ITEMS_KEY, {}));
 
@@ -298,7 +298,7 @@ export default function TerminalPanel({ open, setOpen, cwd, run, devStart, proje
   };
 
   // run = { jobs: [{ cwd, command, label }], t }: open a new session per job in its cwd and type the
-  // command once the shell is up (used by the chip menu to start Claude skills). Skips the "land in the
+  // command once the shell is up (used by the Run panel to start Claude skills). Skips the "land in the
   // current project" logic below for that opening.
   const skipLanding = useRef(false);
   useEffect(() => {
@@ -332,7 +332,7 @@ export default function TerminalPanel({ open, setOpen, cwd, run, devStart, proje
     setSetup(null);
   };
 
-  // From the chip menu (BeginDev + ticket chips): the same prompt, for one or more tickets.
+  // From the Run panel (BeginDev + ticket chips): the same prompt, for one or more tickets.
   useEffect(() => {
     if (!devStart?.issues?.length) return;
     const fresh = devStart.issues.filter((i) => !items.current[i.key]?.started);
@@ -344,15 +344,15 @@ export default function TerminalPanel({ open, setOpen, cwd, run, devStart, proje
     setView('terminal');
     skipLanding.current = !open;
     setOpen(true);
-    if (devStart.repo && isBranchName(devStart.base || '')) return startMegadev(fresh, devStart.repo, devStart.base.trim()); // answered in the chip menu
+    if (devStart.repo && isBranchName(devStart.base || '')) return startMegadev(fresh, devStart.repo, devStart.base.trim()); // answered in the Run panel
     setScope(null);
     setSetup({ issues: fresh, repo: devStart.repo || (projects.length === 1 ? projects[0].path : null), base: devStart.base || 'main' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [devStart]);
-  // Jack in to a ticket: its live terminals; else the saved ones after a reload (shells reopened, Claude resumed);
+  // Open a ticket: its live terminals; else the saved ones after a reload (shells reopened, Claude resumed);
   // else, if dev work was started before, its (empty) scope where + opens a shell in the worktree;
   // else the "start dev work" prompt (repo, then base branch).
-  const jackIn = (issue) => {
+  const openTicket = (issue) => {
     const key = issue.key;
     setSetup(null);
     setView('terminal');
@@ -485,19 +485,19 @@ export default function TerminalPanel({ open, setOpen, cwd, run, devStart, proje
       {/* Under the open panel: contents hidden, background kept (the see-through panel relies on it at the bottom). */}
       <div className={`terminal-strip ${open ? 'under' : ''}`}>
         <button className="strip-btn" onClick={() => openView('jira')} title="Jira board">
-          <span>JIRA</span>
+          <span>Jira</span>
         </button>
         <button className="strip-btn" onClick={() => openView('terminal')} title="Open terminal (Alt+T)">
           <span className="prompt-glyph">&gt;_</span>
-          <span>TERMINAL</span>
+          <span>Terminal</span>
         </button>
         <div className="strip-tickets" onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
           {barIssues.map((i) => (
             <button
               key={i.key}
               className={`strip-ticket cat-${i.category} ${sessions[i.key] ? 'live' : ''}`}
-              onClick={() => jackIn(i)}
-              title={`${i.key}: ${i.summary}\n${i.status}${i.assignee ? ` · ${i.assignee.name}` : ''}\n\nClick: jack in to this ticket's terminals`}
+              onClick={() => openTicket(i)}
+              title={`${i.key}: ${i.summary}\n${i.status}${i.assignee ? ` · ${i.assignee.name}` : ''}\n\nClick: open this ticket's terminals`}
             >
               <span className="strip-dot" />
               <span className="strip-key">{i.key}</span>
@@ -514,17 +514,15 @@ export default function TerminalPanel({ open, setOpen, cwd, run, devStart, proje
         ref={panelRef}
         className="terminal-panel"
         style={{ height, display: open ? 'flex' : 'none' }}
-        // Enter in a terminal (a command, or a message to Claude) fires the navi's buster.
-        onKeyDownCapture={(e) => e.key === 'Enter' && !e.isComposing && e.target.closest('.xterm') && setFire((n) => n + 1)}
       >
         <div className="resizer-y" onMouseDown={startDrag} />
         <div className="terminal-head">
           <div className="view-tabs">
             <button className={`view-tab ${view === 'jira' ? 'active' : ''}`} onClick={() => setView('jira')} title="Jira board">
-              JIRA
+              Jira
             </button>
             <button className={`view-tab ${view === 'terminal' ? 'active' : ''}`} onClick={showTerminals} title="Terminals (Alt+T)">
-              <span className="prompt-glyph">&gt;_</span> TERMINAL
+              <span className="prompt-glyph">&gt;_</span> Terminal
             </button>
           </div>
           {view === 'terminal' && (
@@ -575,7 +573,6 @@ export default function TerminalPanel({ open, setOpen, cwd, run, devStart, proje
           {terms.map((t) => (
             <TerminalView key={t.id} cwd={t.cwd} visible={open && view === 'terminal' && t.id === active} initialInput={t.initialInput} />
           ))}
-          {open && view === 'terminal' && <NaviSprite fire={fire} />}
           {scope && !shownTerms.length && !setup && (
             <div className="scope-empty">
               No terminals open for <b>{scope}</b>. <button className="link-btn" onClick={addTerm}>+ Open a shell</button> in its worktree.
@@ -585,7 +582,7 @@ export default function TerminalPanel({ open, setOpen, cwd, run, devStart, proje
         </div>
         {view === 'jira' && (
           <div className="jira-body">
-            <JiraBoard jira={jira} mine={mine} setMine={setMine} sessions={sessions} onJackIn={jackIn} />
+            <JiraBoard jira={jira} mine={mine} setMine={setMine} sessions={sessions} onOpenTicket={openTicket} />
           </div>
         )}
       </div>

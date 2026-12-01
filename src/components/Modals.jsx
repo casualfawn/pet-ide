@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BrandMark } from './TopBar.jsx';
 
 function ModalFrame({ title, onClose, children, wide }) {
   useEffect(() => {
@@ -66,14 +67,14 @@ export function PromptModal({ title, label, placeholder, hint, onSubmit, onClose
 export function ShortcutsModal({ onClose }) {
   const groups = [
     ['Files', [['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save all'], ['Alt+W', 'Close tab']]],
-    ['Navigation', [['Alt+O', 'Open file (name:line jumps)'], ['Alt+F', 'Search in files'], ['Alt+R', 'Chip select (run a Claude skill on a PR or local changes)'],['Alt+A / Alt+D', 'Previous / next tab'], ['Alt+Q / Alt+E', 'Previous / next project'], ['Ctrl+G', 'Go to line']]],
+    ['Navigation', [['Alt+O', 'Open file (name:line jumps)'], ['Alt+F', 'Search in files'], ['Alt+R', 'Run panel (Claude skills on PRs, local changes, Jira tickets)'], ['Alt+A / Alt+D', 'Previous / next tab'], ['Alt+Q / Alt+E', 'Previous / next project'], ['Ctrl+G', 'Go to line']]],
     ['Code', [['F12', 'Go to definition'], ['Alt+F12', 'Peek definition'], ['Shift+F12', 'Find references'], ['F2', 'Rename symbol'], ['F8', 'Next problem'], ['Ctrl+Space', 'Suggestions']]],
     ['View', [['Alt+T / Ctrl+`', 'Toggle terminal (back to your cursor)'], ['Ctrl+B', 'Toggle sidebar'], ['F1', 'Command palette']]],
     ['Editing', [['Ctrl+F', 'Find'], ['Ctrl+H', 'Replace'], ['Ctrl+/', 'Toggle comment'], ['Shift+Alt+F', 'Format document']]],
     ['Apps', [['Alt+1', 'Outlook'], ['Alt+2', 'Calendar'], ['Alt+3', 'Teams']]],
   ];
   return (
-    <ModalFrame title="KEYBOARD SHORTCUTS" onClose={onClose} wide>
+    <ModalFrame title="Keyboard shortcuts" onClose={onClose} wide>
       <div className="shortcut-grid">
         {groups.map(([name, rows]) => (
           <div key={name} className="shortcut-group">
@@ -94,13 +95,12 @@ export function ShortcutsModal({ onClose }) {
 
 export function AboutModal({ onClose }) {
   return (
-    <ModalFrame title="ABOUT" onClose={onClose}>
+    <ModalFrame title="About" onClose={onClose}>
       <div className="about">
-        <img src="/status/pet_icon.png" alt="" className="about-pet" />
+        <BrandMark className="about-mark" />
         <div>
-          <div className="about-title">PET IDE</div>
+          <div className="about-title">Workbench</div>
           <div className="hint">v0.1 · React + Monaco + xterm.js on a local Node server</div>
-          <div className="hint">Jack in. Code on. 🌐</div>
         </div>
       </div>
     </ModalFrame>

@@ -3,7 +3,7 @@ import { teams } from '../teams/provider.js';
 import { ME_ID } from '../teams/mockData.js';
 import { loadLocal, saveLocal } from '../api.js';
 
-const AVATAR_COLORS = ['#4fc3ff', '#ff7ad9', '#ffd84a', '#7dff8a', '#b48cff', '#ff9f40', '#40e0d0', '#ff6b6b'];
+const AVATAR_COLORS = ['#6ea8fe', '#e5a663', '#6cc785', '#c792ea', '#56c8d8', '#e88aa8', '#d4c46a', '#b8b8b8'];
 const colorFor = (s) => {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -89,7 +89,7 @@ function ConvRow({ c, active, onClick, indent }) {
       <div className="tm-conv-main">
         <div className="tm-conv-top">
           <span className="tm-conv-title">{c.title}</span>
-          {alertsOn(c) && <span className="tm-alert-flag" title="PET alerts on">📡</span>}
+          {alertsOn(c) && <span className="tm-alert-flag" title="Alerts on">📡</span>}
           {c.last && <span className="tm-conv-time">{fmtListTime(c.last.ts)}</span>}
         </div>
         {c.kind !== 'channel' && <div className="tm-conv-preview">{preview}</div>}
@@ -105,7 +105,7 @@ function SyncScreen({ progress, onStart }) {
       <div className="tm-sync-title">TEAMS LINK</div>
       {!progress ? (
         <>
-          <p>Pull all your chats and channels into the PET for the first time.</p>
+          <p>Pull all your chats and channels into the IDE for the first time.</p>
           <button className="tm-btn" onClick={onStart}>
             JACK IN ▶
           </button>
@@ -162,7 +162,7 @@ export default function TeamsView() {
 
   useEffect(() => inputRef.current?.focus(), [activeId]);
 
-  // Jump to a conversation when asked (e.g. clicking a Teams alert in the PET log).
+  // Jump to a conversation when asked (e.g. clicking a Teams alert in notifications).
   useEffect(() => {
     const req = teams.takeOpenRequest();
     if (req) {
@@ -175,7 +175,7 @@ export default function TeamsView() {
   const [demoNote, setDemoNote] = useState('');
   const runDemo = (kind) => {
     const r = teams.demoAlert(kind);
-    if (r) setDemoNote(`Incoming in 3s: ${r.from} in ${r.conv} — switch tabs to watch the PET`);
+    if (r) setDemoNote(`Incoming in 3s: ${r.from} in ${r.conv} — switch tabs to watch the notification bell`);
     setTimeout(() => setDemoNote(''), 6000);
   };
 
@@ -272,9 +272,9 @@ export default function TeamsView() {
           )}
         </div>
 
-        {/* PET alert rules + demo */}
+        {/* alert rules + demo */}
         <div className="tm-alerts">
-          <div className="tm-section tm-alerts-head">📡 PET ALERTS</div>
+          <div className="tm-section tm-alerts-head">Alerts</div>
           <div className="tm-alert-rule">
             <span className="tm-mention">@You</span> mentions — always
           </div>
@@ -326,11 +326,11 @@ export default function TeamsView() {
                     title={
                       other
                         ? on
-                          ? `PET alerts on for every message from ${label} (VIP). Click to turn off.`
-                          : `Alert the PET on every message from ${label} (make VIP)`
+                          ? `Alerts on for every message from ${label} (VIP). Click to turn off.`
+                          : `Alert me on every message from ${label} (make VIP)`
                         : on
-                          ? `PET alerts on for every message in ${label}. Click to turn off.`
-                          : `Alert the PET on every message in ${label}`
+                          ? `Alerts on for every message in ${label}. Click to turn off.`
+                          : `Alert me on every message in ${label}`
                     }
                     onClick={() => (other ? teams.toggleVip(other) : teams.toggleWatch(active.id))}
                   >

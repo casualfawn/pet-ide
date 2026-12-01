@@ -9,7 +9,7 @@ const POLL_MS = 30_000;
 async function call(url, opts) {
   const res = await fetch(url, opts);
   const isJson = (res.headers.get('content-type') || '').includes('json');
-  if (!isJson) throw new Error('The PET IDE server is out of date: restart it (npm run dev) to load the Jira connection');
+  if (!isJson) throw new Error('The IDE server is out of date: restart it (npm run dev) to load the Jira connection');
   const body = await res.json();
   if (!res.ok) throw new Error(body.error || res.statusText);
   return body;

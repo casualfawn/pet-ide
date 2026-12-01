@@ -64,7 +64,7 @@ export default function MenuBar({ menus: menusProp, right }) {
           )}
         </div>
       ))}
-      <div className="menubar-right">{right}</div>
+      {right && <div className="menubar-right">{right}</div>}
     </nav>
   );
 }

@@ -152,7 +152,7 @@ app.post('/api/pick-folder', (_req, res) => {
 Add-Type -AssemblyName System.Windows.Forms
 $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
-$d.Description = 'Add a project folder to the PET IDE workspace'
+$d.Description = 'Add a project folder to the workspace'
 $d.ShowNewFolderButton = $true
 if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }
 $owner.Dispose()`;
@@ -468,5 +468,5 @@ app.use((err, _req, res, _next) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  PET IDE running at http://localhost:${PORT}  (${PROD ? 'production' : 'dev'})\n`);
+  console.log(`\n  Workbench running at http://localhost:${PORT}  (${PROD ? 'production' : 'dev'})\n`);
 });

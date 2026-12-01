@@ -37,7 +37,7 @@ export const api = {
 };
 
 // Stable per-project colour (same folder -> same colour every session).
-const PROJECT_COLORS = ['#4fc3ff', '#ff7ad9', '#ffd84a', '#7dff8a', '#b48cff', '#ff9f40', '#40e0d0', '#ff6b6b'];
+const PROJECT_COLORS = ['#6ea8fe', '#e5a663', '#6cc785', '#c792ea', '#56c8d8', '#e88aa8', '#d4c46a', '#b8b8b8'];
 const normKey = (p) => String(p || '').toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '');
 const hashIndex = (s) => {
   let h = 0;

@@ -17,12 +17,12 @@
 //   unreadTotal()             -> number
 //   subscribe(fn)             -> unsubscribe; fn({ type: 'change' | 'incoming', ... })
 //
-// PET alert rules (same for mock and real providers):
+// Alert rules (same for mock and real providers):
 //   isVip(personId) / toggleVip(personId)     -> alert on any message from this person
 //   isWatched(convId) / toggleWatch(convId)   -> alert on any message in this chat/channel
 //   @mentions of me always alert.
 //   'incoming' events carry alert: 'mention' | 'vip' | 'watched' | null.
-//   requestOpen(convId) / takeOpenRequest()   -> jump to a conversation (e.g. from a PET log click)
+//   requestOpen(convId) / takeOpenRequest()   -> jump to a conversation (e.g. from a notification click)
 
 import { ME_ID, PEOPLE, REPLIES, SEED } from './mockData.js';
 
@@ -69,7 +69,7 @@ class MockTeamsProvider {
     if (this.state) this.startAmbient();
   }
 
-  // ---- PET alert rules ------------------------------------------------------
+  // ---- alert rules ----------------------------------------------------------
   savePrefs() {
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify(this.prefs));

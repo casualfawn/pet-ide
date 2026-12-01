@@ -196,7 +196,7 @@ export function mountJira(app, { root }) {
 
   app.get('/api/jira/proxy', async (req, res) => {
     const cfg = await config();
-    if (!cfg) return res.status(503).json({ error: 'Jira is not configured in PET IDE (.env)' });
+    if (!cfg) return res.status(503).json({ error: 'Jira is not configured (.env)' });
     const p = String(req.query.path || '');
     if (!PROXY_OK.test(p) || p.includes('..')) return res.status(400).json({ error: 'path not allowed' });
     res.json(await jira(cfg, p));

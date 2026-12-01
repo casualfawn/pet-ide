@@ -1,15 +1,15 @@
-# PET IDE
+# Workbench
 
-A Mega Man Battle Network–themed browser IDE: Monaco editor, real terminals, git changes, code search,
-and a Battle Chip menu that runs Claude Code skills (like a multi-agent code review) on your PRs and local changes.
+A browser IDE: Monaco editor, real terminals, git changes, code search, a Jira board,
+and a Run panel that starts Claude Code skills (like a multi-agent code review) on your PRs, local changes and Jira tickets.
 It runs locally: a small Node server (filesystem, PTY terminals, git) serves a React app at <http://localhost:5317>.
 
 ## Requirements
 
 - **Node.js** 20+ and **npm**
 - **git**
-- **GitHub CLI** (`gh`), signed in (`gh auth login`). Used to list open PRs for the chip menu.
-- **Claude Code CLI** (`claude`), for the chip menu's skills
+- **GitHub CLI** (`gh`), signed in (`gh auth login`). Used to list open PRs for the Run panel.
+- **Claude Code CLI** (`claude`), for the Run panel's skills
 - Windows, macOS or Linux. The terminal uses PowerShell on Windows (pwsh if installed), `$SHELL` elsewhere.
   `node-pty` ships prebuilt binaries; if `npm install` has to build it, you need your platform's C++ build tools.
 
@@ -35,17 +35,17 @@ Then add project folders from **File ▸ Add Project Folder…**.
 | `~/.claude/skills/review-mega/` | The MegaReview skill, installed from `skills/` |
 | `~/code-reviews/<repo>/` | MegaReview reports (kept out of the reviewed repos on purpose) |
 
-## Battle Chip menu (MegaReview)
+## Run panel (MegaReview, megadev)
 
-**Alt+R** (or click the CUSTOM gauge, or **Go ▸ Chip Select…**) opens the chip menu over the sidebar.
+**Alt+R** (or the **Run** button in the header, or **Go ▸ Run…**) slides the Run panel out over the sidebar.
 
-- **Top row: review targets.** Scanned from every repo in the workspace (several project folders in one repo count once) and its worktrees:
+- **Code review: targets.** Scanned from every repo in the workspace (several project folders in one repo count once) and its worktrees:
   - `repo #12`: an open PR. If a worktree has its branch checked out, the review runs there and includes unpushed work; otherwise it's reviewed straight from GitHub.
   - `name local`: a worktree with uncommitted or unpushed changes and no PR. Runs `/review-mega --local`.
-  - Hover a chip for the PR title, branches, change counts, and the exact command.
-- **Bottom row: skills.** Currently **MegaReview** (`/review-mega`).
-- Pick a skill and up to 4 targets (or type their letters), then **OK** / Enter. Each one opens a terminal tab running `claude '/review-mega <args>'`.
-- When a report appears in `~/code-reviews/`, the PET flashes with the verdict; click the alert to open the report.
+  - Hover a target for the PR title, branches, change counts, and the exact command.
+- **Start development** lists Jira tickets that haven't been started; **Next** asks for the repo and base branch, then runs `/megadev`.
+- Pick an action and one or more targets, then **Run review** / Enter. Each one opens a terminal tab running `claude '/review-mega <args>'`.
+- When a report appears in `~/code-reviews/`, the notifications bell rings with the verdict; click the notification to open the report.
 
 **MegaReview** (`skills/review-mega/SKILL.md`) is read-only: a scope check, five isolated reviewer agents
 (correctness, downstream impact, structure, security, performance), and a verifier agent that re-checks every
@@ -60,7 +60,7 @@ After editing `skills/review-mega/`, run `npm run install-skills` again (add `--
 |---|---|
 | Alt+O | Open file (`name:line` jumps) |
 | Alt+F | Search in files |
-| Alt+R | Chip select |
+| Alt+R | Run panel |
 | Alt+T / Ctrl+\` | Toggle terminal |
 | Alt+A / Alt+D | Previous / next tab |
 | Alt+Q / Alt+E | Previous / next project |
@@ -70,7 +70,3 @@ After editing `skills/review-mega/`, run `npm run install-skills` again (add `--
 
 Full list: **Help ▸ Keyboard Shortcuts**.
 
-## Art
-
-The sprites, chip art, PET and menu graphics in `public/` are from Capcom's *Mega Man Battle Network* series
-and belong to Capcom. They're used here for a personal, non-commercial fan project.

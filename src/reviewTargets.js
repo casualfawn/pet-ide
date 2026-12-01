@@ -1,6 +1,6 @@
 import { api, baseName } from './api.js';
 
-// Review targets for the chip menu's top row, from what /review-mega (~/.claude/skills/review-mega) can review:
+// Review targets for the Run panel's target list, from what /review-mega (~/.claude/skills/review-mega) can review:
 //   - a branch / PR          -> `/review-mega <branch>`   (remote mode: the PR diff via gh, or origin/base...origin/branch;
 //                                                        run from the worktree that has it checked out, its unpushed
 //                                                        local work is included too)
@@ -53,7 +53,7 @@ export async function loadReviewTargets(projects) {
   const targets = [];
   const notes = [];
   // Branch names and worktree folder names across the repos: megadev names both after the ticket
-  // (<KEY>-<slug> and <repo>-worktrees/<KEY>), so the chip menu can tell which tickets were already started.
+  // (<KEY>-<slug> and <repo>-worktrees/<KEY>), so the Run panel can tell which tickets were already started.
   const refs = [];
   for (const r of results) {
     if (r.error) {

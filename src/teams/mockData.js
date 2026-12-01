@@ -46,7 +46,7 @@ export const SEED = {
     {
       id: 'c-marcus', kind: 'chat', members: ['me', 'marcus'], readMinsAgo: 0,
       messages: [
-        M('marcus', 60 * 3, 'How\'s the IDE project going? Heard it has a PET now 😄'),
+        M('marcus', 60 * 3, 'How\'s the IDE project going? Heard it pings you on mentions now 😄'),
         M('me', 60 * 3 - 2, 'Haha yes. Diff view + terminals are working, Teams chat next.'),
         M('marcus', 60 * 3 - 4, 'Amazing. Demo at Thursday\'s review?'),
         M('me', 60 * 2, 'Sure, I\'ll prep something short.'),

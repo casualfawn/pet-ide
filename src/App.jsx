@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, appKey, assignProjectColors, baseName, diffKey, diffTarget, isAppKey, isDiffKey, isInside, loadLocal, projectColor, saveLocal } from './api.js';
-import MenuBar from './components/MenuBar.jsx';
 import { AboutModal, PromptModal, ShortcutsModal } from './components/Modals.jsx';
 import { teams } from './teams/provider.js';
 import TopBar from './components/TopBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import EditorArea from './components/EditorArea.jsx';
 import TerminalPanel from './components/TerminalPanel.jsx';
-import BootScreen from './components/BootScreen.jsx';
-import CyberBackground from './components/CyberBackground.jsx';
 import QuickOpen from './components/QuickOpen.jsx';
 import SearchPanel from './components/SearchPanel.jsx';
-import ChipMenu, { ChipRail, MIN_WIDTH as CHIP_MENU_MIN_W, RAIL as CHIP_RAIL } from './components/ChipMenu.jsx';
+import RunPanel from './components/RunPanel.jsx';
 import { reviewCommand } from './reviewTargets.js';
 import { useReviewWatch, verdictLevel } from './reviewWatch.js';
 import { getStatus as getLsStatus, loadProject, onStatus as onLsStatus, setActiveProject, unloadProject } from './langservice.js';
@@ -30,27 +27,14 @@ export default function App() {
   const [focusProject, setFocusProject] = useState(null);
   const [home, setHome] = useState('');
 
-  // ---- look & feel toggles (View menu) ----------------------------------
-  const [bootAnim, setBootAnim] = useState(() => loadLocal('pet.bootAnim', true));
-  const [animBg, setAnimBg] = useState(() => loadLocal('pet.animBg', true));
-  const [pixelFont, setPixelFont] = useState(() => loadLocal('pet.pixelFont', true));
-  const [booting, setBooting] = useState(bootAnim);
-  useEffect(() => saveLocal('pet.bootAnim', bootAnim), [bootAnim]);
-  useEffect(() => saveLocal('pet.animBg', animBg), [animBg]);
-  useEffect(() => saveLocal('pet.pixelFont', pixelFont), [pixelFont]);
-  useEffect(() => {
-    document.body.classList.toggle('pixel-ui', pixelFont);
-  }, [pixelFont]);
-  const endBoot = useCallback(() => setBooting(false), []);
-
   // ---- notifications ----------------------------------------------------
-  // action (optional): what clicking the entry in the PET log does, e.g. { type: 'teams', convId }
+  // action (optional): what clicking the entry in the notifications list does, e.g. { type: 'teams', convId }
   const notify = useCallback((level, title, message = '', action = null) => {
     setNotifications((n) => [{ id: ++notifSeq, level, title, message, action, time: Date.now(), read: false }, ...n].slice(0, 100));
   }, []);
 
-  // PET "incoming signal" alerts (orange waves) — cleared when you open the PET log.
-  const [petAlerts, setPetAlerts] = useState(0);
+  // Unacknowledged alerts (the bell pulses) — cleared when you open the notifications list.
+  const [alerts, setAlerts] = useState(0);
 
   useEffect(() => {
     let ws;
@@ -193,9 +177,9 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Teams unread count (sidebar badge) + PET pings for messages you're not looking at.
+  // Teams unread count (sidebar badge) + alerts for messages you're not looking at.
   const [teamsUnread, setTeamsUnread] = useState(() => teams.unreadTotal());
-  // Only @mentions, VIP people and watched conversations alert the PET; everything else is just unread badges.
+  // Only @mentions, VIP people and watched conversations raise an alert; everything else is just unread badges.
   useEffect(
     () =>
       teams.subscribe((evt) => {
@@ -205,7 +189,7 @@ export default function App() {
         const title =
           evt.alert === 'mention' ? `@ Mentioned in ${where}` : evt.alert === 'vip' ? `★ ${evt.from}` : `📡 ${where}`;
         notify('alert', title, `${evt.from}: ${evt.text}`, { type: 'teams', convId: evt.convId });
-        setPetAlerts((n) => n + 1);
+        setAlerts((n) => n + 1);
       }),
     [notify],
   );
@@ -245,7 +229,7 @@ export default function App() {
   //   Alt+1 / 2 / 3   Outlook / Calendar / Teams
   //   Alt+Q / Alt+E   emphasize previous / next workspace project (expand it, collapse the last)
   //   Alt+O           open file (quick open)        Alt+F   search in files
-  //   Alt+R           chip select (Claude skills)
+  //   Alt+R           Run panel (Claude skills)
   const shortcutRef = useRef({});
   useEffect(() => {
     const onKey = (e) => {
@@ -362,43 +346,20 @@ export default function App() {
   const [modal, setModal] = useState(null); // 'newFile' | 'newFolder' | 'shortcuts' | 'about'
   const [reveal, setReveal] = useState(null); // { path, t } — expand the tree down to a new file
 
-  // ---- chip menu (opened from the custom gauge) ---------------------------
-  // It covers the sidebar, exactly as wide as it. Opening it shows the sidebar if hidden and widens it to
-  // at least CHIP_MENU_MIN_W; closing puts both back (unless the sidebar was resized meanwhile).
-  // CHIP_MENU_AT: 'editor' = it slides in over the editor's left edge (sidebar stays as it is, visible);
-  // 'sidebar' = it covers the sidebar exactly (widening / showing the sidebar as needed).
-  const CHIP_MENU_AT = 'sidebar';
-  const [chipOpen, setChipOpen] = useState(false);
-  const [gaugeRecharge, setGaugeRecharge] = useState(0);
-  const chipRestore = useRef(null); // { width, hidden, setWidth } to put back on close
-  const openChips = useCallback(() => {
-    if (chipOpen) return;
-    if (CHIP_MENU_AT === 'editor') return setChipOpen(true);
-    const w = Math.max(sidebarWidth, CHIP_MENU_MIN_W + CHIP_RAIL.w - CHIP_RAIL.tuck); // rail + menu at >= 2x
-    chipRestore.current = { width: sidebarWidth, hidden: sidebarHidden, setWidth: w };
-    if (w !== sidebarWidth) setSidebarWidth(w);
-    if (sidebarHidden) setSidebarHidden(false);
-    setChipOpen(true);
-  }, [chipOpen, sidebarWidth, sidebarHidden]);
-  const closeChips = useCallback(() => {
-    setChipOpen(false);
-    const r = chipRestore.current;
-    chipRestore.current = null;
-    if (!r) return;
-    setSidebarWidth((cur) => (cur === r.setWidth ? r.width : cur)); // keep a width the user dragged to
-    if (r.hidden) setSidebarHidden(true);
-  }, []);
-  const toggleChips = useCallback(() => (chipOpen ? closeChips() : openChips()), [chipOpen, closeChips, openChips]);
-  shortcutRef.current.KeyR = toggleChips; // Alt+R (with the other Alt shortcuts above)
-  // OK in the chip menu: run the chosen Claude skill on each chosen repo, each in its own terminal tab
+  // ---- Run panel (Alt+R / the header's Run button): slides out over the sidebar ----
+  const [runOpen, setRunOpen] = useState(false);
+  const closeRun = useCallback(() => setRunOpen(false), []);
+  const toggleRun = useCallback(() => setRunOpen((o) => !o), []);
+  shortcutRef.current.KeyR = toggleRun; // Alt+R (with the other Alt shortcuts above)
+  // Run in the Run panel: the chosen Claude skill on each chosen repo, each in its own terminal tab
   // (an interactive `claude "/<skill>"` session in that repo, so you can watch and answer it).
   const [termRun, setTermRun] = useState(null);
-  // A finished /review-mega report: PET alert with the verdict; clicking it opens the report.
+  // A finished /review-mega report: an alert with the verdict; clicking it opens the report.
   const watchReviews = useReviewWatch((run, rep) => {
     notify(verdictLevel(rep.verdict), `${run.label} done`, rep.verdict || 'Report written', { type: 'file', path: rep.path });
-    setPetAlerts((n) => n + 1);
+    setAlerts((n) => n + 1);
   });
-  const runChips = useCallback(
+  const runSkills = useCallback(
     (jobs) => {
       setTermRun({
         t: Date.now(),
@@ -406,16 +367,14 @@ export default function App() {
       });
       for (const j of jobs) notify('info', `${j.skillName} started`, `/${j.skill} ${j.target.args} on ${j.target.name}`);
       watchReviews(jobs.map((j) => ({ label: `${j.skillName}: ${j.target.name}`, keys: j.target.reportKeys })));
-      setGaugeRecharge((r) => r + 1);
     },
     [notify, watchReviews],
   );
-  // BeginDev in the chip menu (tickets picked, repo + base branch typed to Lan): the bottom panel starts /megadev
+  // Start development in the Run panel (tickets picked, repo + base branch chosen): the bottom panel starts /megadev
   // for each ticket. Without repo/base it shows its own "start dev work" prompt instead.
   const [devStart, setDevStart] = useState(null); // { issues, repo?, base?, t }
   const beginDev = useCallback((req) => {
     setDevStart({ ...req, t: Date.now() });
-    setGaugeRecharge((r) => r + 1);
   }, []);
 
   // Ctrl+B toggles the sidebar (not while typing in the terminal).
@@ -517,12 +476,7 @@ export default function App() {
       items: [
         { label: 'Show Terminal', shortcut: 'Alt+T', action: () => setTermOpen(true) },
         { label: 'Sidebar', shortcut: 'Ctrl+B', checked: !sidebarHidden, action: () => setSidebarHidden((h) => !h) },
-        { label: 'Focus Mode', checked: !!commandsRef.current.focusMode, action: cmd('toggleFocus') },
         { label: 'ESLint', checked: lintEnabled, action: () => setLintEnabled((v) => !v) },
-        { separator: true },
-        { label: 'Animated Background', checked: animBg, action: () => setAnimBg((v) => !v) },
-        { label: 'Pixel Font (menu & sidebar)', checked: pixelFont, action: () => setPixelFont((v) => !v) },
-        { label: 'Jack-In Boot Screen', checked: bootAnim, action: () => setBootAnim((v) => !v) },
         { separator: true },
         { label: 'Zoom In', action: cmd('zoom', 1) },
         { label: 'Zoom Out', action: cmd('zoom', -1) },
@@ -535,7 +489,7 @@ export default function App() {
       label: 'Go',
       items: [
         { label: 'Go to File…', shortcut: 'Alt+O', action: () => setQuickOpen(true), disabled: !projects.length },
-        { label: 'Chip Select…', shortcut: 'Alt+R', action: toggleChips },
+        { label: 'Run…', shortcut: 'Alt+R', action: toggleRun },
         { label: 'Go to Definition', shortcut: 'F12', action: edit('editor.action.revealDefinition'), disabled: !canEdit },
         { label: 'Peek Definition', shortcut: 'Alt+F12', action: edit('editor.action.peekDefinition'), disabled: !canEdit },
         { label: 'Find All References', shortcut: 'Shift+F12', action: edit('editor.action.referenceSearch.trigger'), disabled: !canEdit },
@@ -567,16 +521,15 @@ export default function App() {
       label: 'Help',
       items: [
         { label: 'Keyboard Shortcuts', action: () => setModal('shortcuts') },
-        { label: 'Replay Jack-In', action: () => setBooting(true) },
         {
-          // Fake incoming alert: starts the PET's signal animation until the PET is clicked.
-          label: 'Test PET Signal',
+          // Fake incoming alert: the bell pulses until it's opened.
+          label: 'Test Notification',
           action: () => {
-            notify('alert', 'Test signal', 'Click the PET to acknowledge.');
-            setPetAlerts((n) => n + 1);
+            notify('alert', 'Test notification', 'Open the notifications list to acknowledge.');
+            setAlerts((n) => n + 1);
           },
         },
-        { label: 'About PET IDE', action: () => setModal('about') },
+        { label: 'About', action: () => setModal('about') },
       ],
     },
   ];
@@ -589,9 +542,9 @@ export default function App() {
     <span className="mb-status" style={{ '--repo-color': projectColor(currentProj.path) }} title={currentProj.path}>
       <span className="repo-dot" />
       <span className="mb-proj">{currentProj.name}</span>
-      {projGit?.branch && <span className="mb-branch">⎇ {projGit.branch}</span>}
+      {projGit?.branch && <span className="mb-branch">{projGit.branch}</span>}
       {projGit?.isRepo && (
-        <span className={`mb-changes ${changeCount ? 'dirty' : ''}`}>{changeCount ? `● ${changeCount} changed` : '✓ clean'}</span>
+        <span className={`mb-changes ${changeCount ? 'dirty' : ''}`}>{changeCount ? `${changeCount} changed` : 'clean'}</span>
       )}
       {(lsLoading || ls?.isCode) && (
         <span
@@ -625,29 +578,24 @@ export default function App() {
   };
 
   return (
-    <>
-    {animBg && <CyberBackground />}
-    {booting && <BootScreen onDone={endBoot} />}
     <div className="shell">
       <TopBar
+        menus={menus}
+        menuRight={menuRight}
         status={status}
         notifications={notifications}
         setNotifications={setNotifications}
-        projects={projects}
-        onProjectClick={(p) => setFocusProject({ path: p.path, t: Date.now() })}
-        petAlerts={petAlerts}
-        onAckAlerts={() => setPetAlerts(0)}
+        alerts={alerts}
+        onAckAlerts={() => setAlerts(0)}
         onNotificationClick={openNotification}
-        onOpenChips={toggleChips}
-        recharge={gaugeRecharge}
+        runOpen={runOpen}
+        onToggleRun={toggleRun}
       />
-      <MenuBar menus={menus} right={menuRight} />
       <div className="app">
       <div className="body">
-        {chipOpen && <div className="chip-dim" />}
-        <div className={`sidebar ${chipOpen && CHIP_MENU_AT === 'sidebar' ? 'chips-open' : ''}`} style={{ width: sidebarWidth, display: sidebarHidden ? 'none' : undefined }}>
-          {/* Chip rail: slides in with the chip menu (it's the menu's holder); click it to put the menu away. */}
-          {chipOpen && CHIP_MENU_AT === 'sidebar' && <ChipRail open onToggle={toggleChips} />}
+        {runOpen && <div className="run-dim" />}
+        <RunPanel open={runOpen} projects={projects} onClose={closeRun} onRun={runSkills} onBeginDev={beginDev} />
+        <div className="sidebar" style={{ width: sidebarWidth, display: sidebarHidden ? 'none' : undefined }}>
           {sidebarView === 'search' && (
             <SearchPanel projects={projects} currentProject={currentProject} seed={searchSeed} onOpenAt={openAt} onClose={closeSearch} />
           )}
@@ -673,22 +621,9 @@ export default function App() {
             />
             </div>
           )}
-          {CHIP_MENU_AT === 'sidebar' && (
-            <ChipMenu
-              open={chipOpen}
-              width={sidebarWidth - CHIP_RAIL.w + CHIP_RAIL.tuck}
-              left={CHIP_RAIL.w - CHIP_RAIL.tuck}
-              top={CHIP_RAIL.top}
-              projects={projects}
-              onClose={closeChips}
-              onRun={runChips}
-              onBeginDev={beginDev}
-            />
-          )}
         </div>
         {!sidebarHidden && <div className="resizer-x" onMouseDown={startSidebarDrag} />}
-        <div className={`main ${chipOpen && CHIP_MENU_AT === 'editor' ? 'chips-open' : ''}`}>
-          {CHIP_MENU_AT === 'editor' && <ChipMenu open={chipOpen} width={CHIP_MENU_MIN_W} projects={projects} onClose={closeChips} onRun={runChips} onBeginDev={beginDev} />}
+        <div className="main">
           <EditorArea
             tabs={tabs}
             activePath={activePath}
@@ -712,7 +647,7 @@ export default function App() {
 
       {(modal === 'newFile' || modal === 'newFolder') && (
         <PromptModal
-          title={modal === 'newFile' ? 'NEW FILE' : 'NEW FOLDER'}
+          title={modal === 'newFile' ? 'New file' : 'New folder'}
           label={`In ${currentProj?.name || projects[0]?.name || 'project'}:`}
           placeholder={modal === 'newFile' ? 'src/utils/helpers.js' : 'src/components/widgets'}
           hint="Path relative to the project root; missing folders are created."
@@ -726,6 +661,5 @@ export default function App() {
       {modal === 'shortcuts' && <ShortcutsModal onClose={() => setModal(null)} />}
       {modal === 'about' && <AboutModal onClose={() => setModal(null)} />}
     </div>
-    </>
   );
 }
