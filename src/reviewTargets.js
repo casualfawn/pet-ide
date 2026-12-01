@@ -52,6 +52,9 @@ export async function loadReviewTargets(projects) {
   const seen = new Set();
   const targets = [];
   const notes = [];
+  // Branch names and worktree folder names across the repos: megadev names both after the ticket
+  // (<KEY>-<slug> and <repo>-worktrees/<KEY>), so the chip menu can tell which tickets were already started.
+  const refs = [];
   for (const r of results) {
     if (r.error) {
       notes.push(r.error);
@@ -59,6 +62,7 @@ export async function loadReviewTargets(projects) {
     }
     if (!r.isRepo || seen.has(r.root.toLowerCase())) continue;
     seen.add(r.root.toLowerCase());
+    refs.push(...(r.branches || []), ...r.worktrees.flatMap((w) => [w.branch, baseName(w.path)]).filter(Boolean));
     if (r.ghError) notes.push(`${r.name}: ${r.ghError}`);
     targets.push(...targetsForRepo(r));
   }
@@ -66,8 +70,11 @@ export async function loadReviewTargets(projects) {
     t.id = `target:${t.cwd}|${t.args}`;
     t.code = (t.kind === 'pr' ? t.repo : t.name)[0].toUpperCase();
   }
-  return { targets, notes, repos: seen.size };
+  return { targets, notes, repos: seen.size, refs };
 }
+
+// Does a branch / worktree name belong to this Jira ticket? (KEY, KEY-slug, feature/KEY-slug, ...; any case)
+export const refMatchesTicket = (ref, key) => new RegExp(`(^|[/_])${key.replace(/[^\w-]/g, '')}($|[-_/])`, 'i').test(ref);
 
 // PowerShell-safe single-quoted argument.
 const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;

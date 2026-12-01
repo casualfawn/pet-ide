@@ -31,6 +31,14 @@ Mega Man Battle Network–themed browser IDE. See README.md for setup and featur
   - `NaviSprite.jsx` (navi animations in the terminal)
   - `EditorArea.jsx` (Monaco)
   - `Sidebar`, `SearchPanel`, `QuickOpen`, `TeamsView` (mock provider; plan in `docs/teams-integration.md`)
+- `server/jira.js`: Jira Cloud (`/api/jira/boards|board|transition`, plus a read-only `/api/jira/proxy` for the megadev helper).
+  Credentials come from `.env` (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, optional `JIRA_BOARD_ID`), parsed into the module
+  only, never `process.env`, so PTYs don't inherit the token. PTYs get `PET_IDE_URL` instead.
+- `src/jira.js` (`useJiraBoard`: polling, optimistic moves) + `src/components/JiraBoard.jsx`: the JIRA tab of the bottom panel.
+  `TerminalPanel.jsx` owns the bottom bar (active tickets) and ticket-scoped terminals ("work items", saved in `pet.workItems`;
+  Claude tabs start with `--session-id` and come back with `claude --resume`).
+- `skills/megadev/`: `/megadev <KEY>` (ticket → worktree `<repo>-worktrees/<KEY>` → dev → isolated `claude -p "/review-mega --local"` → fixes).
+  `jira.mjs` is its read-only Jira helper. Keep the worktree path in sync with `worktreeFor` in `TerminalPanel.jsx`.
 - `src/reviewTargets.js`: turns `/api/git/review-targets` (worktrees + `gh pr list`) into chip-menu targets and builds the `claude` command.
 - `src/reviewWatch.js`: polls `~/code-reviews/` for the finished report, parses `## Verdict:`, fires a PET alert.
 - `skills/review-mega/`: source of the MegaReview skill; `npm run install-skills` copies it to `~/.claude/skills` (it must be user-level).

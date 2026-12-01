@@ -410,6 +410,13 @@ export default function App() {
     },
     [notify, watchReviews],
   );
+  // BeginDev in the chip menu (tickets picked, repo + base branch typed to Lan): the bottom panel starts /megadev
+  // for each ticket. Without repo/base it shows its own "start dev work" prompt instead.
+  const [devStart, setDevStart] = useState(null); // { issues, repo?, base?, t }
+  const beginDev = useCallback((req) => {
+    setDevStart({ ...req, t: Date.now() });
+    setGaugeRecharge((r) => r + 1);
+  }, []);
 
   // Ctrl+B toggles the sidebar (not while typing in the terminal).
   useEffect(() => {
@@ -675,12 +682,13 @@ export default function App() {
               projects={projects}
               onClose={closeChips}
               onRun={runChips}
+              onBeginDev={beginDev}
             />
           )}
         </div>
         {!sidebarHidden && <div className="resizer-x" onMouseDown={startSidebarDrag} />}
         <div className={`main ${chipOpen && CHIP_MENU_AT === 'editor' ? 'chips-open' : ''}`}>
-          {CHIP_MENU_AT === 'editor' && <ChipMenu open={chipOpen} width={CHIP_MENU_MIN_W} projects={projects} onClose={closeChips} onRun={runChips} />}
+          {CHIP_MENU_AT === 'editor' && <ChipMenu open={chipOpen} width={CHIP_MENU_MIN_W} projects={projects} onClose={closeChips} onRun={runChips} onBeginDev={beginDev} />}
           <EditorArea
             tabs={tabs}
             activePath={activePath}
@@ -697,7 +705,7 @@ export default function App() {
             lintRoot={lintRoot}
             lintEnabled={lintEnabled}
           />
-          <TerminalPanel open={termOpen} setOpen={setTermOpen} cwd={terminalCwd} run={termRun} />
+          <TerminalPanel open={termOpen} setOpen={setTermOpen} cwd={terminalCwd} run={termRun} devStart={devStart} projects={projects} notify={notify} />
         </div>
       </div>
       </div>

@@ -418,7 +418,27 @@ button:disabled { opacity: 0.6; cursor: default; }
 .chipm-loop-wrap.fill .chipm-loop { background: radial-gradient(ellipse at 50% 100%, #10305e, #050c1c 75%); }
 .chipm-loop-wrap.fill .chipm-loop-over { align-items: flex-end; }
 .chipm-talk.fill { flex: none; align-items: flex-end; box-sizing: border-box; animation-delay: 0.3s; }
-.chipm-talk.fill .chipm-bubble { align-self: flex-end; padding: max(11px, calc(var(--s) * 6px)) calc(var(--s) * 4px) calc(var(--s) * 2.5px); } /* grows upward if the text needs more lines than the portrait is tall */
+.chipm-talk.fill .chipm-bubble { align-self: flex-end; padding: max(11px, calc(var(--s) * 6px)) calc(var(--s) * 4px) calc(var(--s) * 2.5px); }
+/* Fixed-size text box: the text scrolls inside it (ChipMenu keeps it scrolled to the newest line), no visible bar. */
+.chipm-bubble { display: flex; flex-direction: column; }
+.chipm-bubble p { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.chipm-bubble p::-webkit-scrollbar { display: none; }
+/* Lan asking (BeginDev after OK): repo choices or a branch field typed straight into his text box. */
+.chipm-ask { flex: none; width: 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px calc(var(--s) * 3px); margin-top: calc(var(--s) * 1.5px); }
+.chipm-ask-opt {
+  padding: 0 calc(var(--s) * 1.5px); border: none; border-radius: 2px; background: none; color: #1d4fb8;
+  font-family: 'Pixelify Sans', monospace; font-size: max(12px, calc(var(--s) * 7px)); line-height: 1.25; text-align: left;
+}
+.chipm-ask-opt:hover:not(:disabled) { border: none; color: #fff; background: #2a7fff; }
+.chipm-ask-form { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: calc(var(--s) * 2px); }
+.chipm-ask-prompt { color: #2a7fff; font-family: 'Pixelify Sans', monospace; font-size: max(12px, calc(var(--s) * 8px)); animation: cg-blink 1s steps(1, end) infinite; }
+.chipm-ask-input {
+  flex: 1; min-width: 0; padding: 1px calc(var(--s) * 2px); border: none; outline: none; border-radius: 2px;
+  font-family: 'Pixelify Sans', monospace; font-size: max(12px, calc(var(--s) * 8px)); color: #14203a;
+  background: rgba(42, 127, 255, 0.12); box-shadow: inset 0 -2px 0 #2a7fff;
+}
+.chipm-ask-input::selection { background: #2a7fff; color: #fff; }
+.chipm-ask-input.bad { box-shadow: inset 0 -2px 0 #e0405a; }
 .chipm-talk.overlay { flex: 1; margin: 0 6px 0 calc(var(--s) * 5px); align-items: flex-end; } /* text box flush with the right edge; its top sits a bit lower than the portrait's */
 .chipm-talk.overlay .chipm-mug, .chipm-talk.overlay .chipm-bubble { box-shadow: 0 0 0 calc(var(--s) * 1px) #9fd8ff, 0 4px 16px rgba(0, 0, 0, 0.75); }
 /* Small windows: no room under the menu, so it sits to the right of it, level with its lower half. */
@@ -698,9 +718,141 @@ button:disabled { opacity: 0.6; cursor: default; }
   border: none; border-top: 1px solid var(--border); border-radius: 0;
   background: var(--term-bg); color: var(--muted); font-size: 11px; letter-spacing: 1.5px; text-align: left;
 }
-.terminal-strip:hover { color: var(--accent); background: rgba(16, 34, 59, 0.85); }
 .prompt-glyph { font-family: 'Cascadia Mono', Consolas, monospace; font-weight: 700; color: var(--accent); letter-spacing: 0; }
-.strip-count { margin-left: auto; letter-spacing: 0; }
+.strip-count { flex: none; margin-left: auto; letter-spacing: 0; }
+/* The collapsed bar: TERMINAL / JIRA buttons, then the active tickets (click one to jack in). */
+.terminal-strip { padding: 0 8px 0 4px; gap: 4px; }
+.terminal-strip.under > * { visibility: hidden; }
+.strip-btn {
+  flex: none; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 8px;
+  background: none; border: none; border-radius: 0; color: var(--muted); font-size: 11px; letter-spacing: 1.5px;
+}
+.strip-btn:hover:not(:disabled) { color: var(--accent); background: rgba(16, 34, 59, 0.85); }
+.strip-tickets {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 100%; padding-left: 6px;
+  border-left: 1px solid var(--border); overflow-x: auto; scrollbar-width: none;
+}
+.strip-tickets::-webkit-scrollbar { display: none; }
+.strip-ticket {
+  --cat: var(--accent);
+  flex: none; display: flex; align-items: center; gap: 6px; max-width: 280px; height: 18px; padding: 0 8px 0 6px;
+  font-size: 11px; letter-spacing: 0; color: var(--text);
+  background: rgba(16, 34, 59, 0.7); border: 1px solid rgba(29, 58, 95, 0.9); border-radius: 2px;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); /* chamfered, like the menu bar */
+}
+.strip-ticket:hover:not(:disabled) { border-color: var(--cat); background: rgba(31, 75, 122, 0.6); }
+.strip-ticket.live { border-color: rgba(62, 224, 110, 0.6); }
+.strip-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--cat); box-shadow: 0 0 5px var(--cat); }
+.strip-key { flex: none; font-family: 'Silkscreen', monospace; font-size: 10px; letter-spacing: 0.5px; color: var(--accent); }
+.strip-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.strip-ticket:hover .strip-sum { color: var(--text); }
+.strip-live { flex: none; color: var(--green); font-size: 10px; }
+.strip-none { color: var(--muted); opacity: 0.6; font-size: 11px; letter-spacing: 0; }
+/* Status category colours (Jira's: new = to do, indeterminate = in progress / review, done). */
+.cat-new { --cat: #7d9cbf; }
+.cat-indeterminate { --cat: #4fc3ff; }
+.cat-done { --cat: #3ee06e; }
+
+/* Expanded panel: TERMINAL / JIRA segmented tabs at the left of the header. */
+.view-tabs { flex: none; display: flex; gap: 2px; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--border); }
+.view-tab {
+  display: flex; align-items: center; gap: 5px; padding: 2px 8px; font-size: 11px; letter-spacing: 1.5px;
+  background: none; border: 1px solid transparent; border-radius: 2px; color: var(--muted);
+}
+.view-tab.active { color: var(--text); background: rgba(31, 75, 122, 0.45); border-color: rgba(79, 195, 255, 0.35); }
+.scope-pill {
+  flex: none; display: flex; align-items: center; gap: 6px; max-width: 300px; padding: 1px 2px 1px 8px;
+  background: rgba(79, 195, 255, 0.1); border: 1px solid rgba(79, 195, 255, 0.45); border-radius: 2px; font-size: 11px;
+}
+.scope-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.tab-item { font-family: 'Silkscreen', monospace; font-size: 9px; color: var(--accent); }
+
+/* "Which repo?" when jacking in to a ticket for the first time with several projects in the workspace. */
+.repo-picker {
+  position: absolute; left: 50%; top: 18px; transform: translateX(-50%); z-index: 5; width: min(520px, 90%);
+  display: flex; flex-direction: column; gap: 4px; padding: 12px;
+  background: rgba(8, 20, 40, 0.97); border: 1px solid var(--accent-2); border-radius: 3px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
+}
+.repo-picker-title { margin-bottom: 6px; color: var(--text); }
+.repo-pick { display: flex; align-items: center; gap: 8px; text-align: left; background: rgba(16, 34, 59, 0.7); }
+.repo-pick-path { margin-left: auto; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-pick.cancel { justify-content: center; color: var(--muted); background: none; }
+.setup-sum { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-label { color: var(--muted); font-size: 12px; margin: 2px 0; }
+.setup-form { display: flex; flex-direction: column; gap: 6px; }
+.setup-repo { display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: rgba(16, 34, 59, 0.5); border: 1px solid var(--border); border-radius: 3px; }
+.setup-input {
+  font: 13px 'Cascadia Mono', Consolas, monospace; color: var(--text); padding: 6px 8px;
+  background: rgba(4, 12, 26, 0.9); border: 1px solid var(--accent-2); border-radius: 2px; outline: none;
+}
+.setup-input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 10px rgba(79, 195, 255, 0.3); }
+.setup-input.bad { border-color: var(--red); box-shadow: none; }
+.setup-actions { display: flex; gap: 6px; margin-top: 4px; }
+.setup-actions .repo-pick.cancel { flex: none; }
+.setup-go { margin-left: auto; color: #fff; background: var(--accent-2); border-color: var(--accent); letter-spacing: 0.5px; }
+.setup-go:hover:not(:disabled) { background: #3d8fff; }
+.scope-empty { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); color: var(--muted); }
+
+/* ---- JIRA board (bottom panel's JIRA tab) ------------------------------------------------------------------ */
+.jira-body { flex: 1; min-height: 0; display: flex; background: rgba(4, 12, 26, 0.55); } /* more solid than the terminal: the editor behind shouldn't read through */
+.jira-board { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.jira-empty { margin: auto; color: var(--muted); }
+.jira-error { color: var(--red); }
+.jira-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 10px 4px; font-size: 11px; color: var(--muted); }
+.jira-select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 2px; padding: 2px 4px; }
+.jira-toggle { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.jira-sync { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jira-open, .jira-card-link { color: var(--muted); text-decoration: none; }
+.jira-open:hover, .jira-card-link:hover { color: var(--accent); }
+.jira-cols {
+  flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--cols), minmax(170px, 1fr)); gap: 8px;
+  padding: 2px 10px 10px; overflow-x: auto;
+}
+.jira-col {
+  display: flex; flex-direction: column; min-height: 0;
+  background: rgba(8, 20, 40, 0.55); border: 1px solid rgba(29, 58, 95, 0.9); border-radius: 3px;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.jira-col.over { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 14px rgba(79, 195, 255, 0.35) inset; }
+.jira-col-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; padding: 6px 8px;
+  font-family: 'Silkscreen', monospace; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted);
+  border-bottom: 1px solid rgba(29, 58, 95, 0.8);
+}
+.jira-count { min-width: 18px; padding: 0 4px; text-align: center; border-radius: 2px; background: rgba(29, 58, 95, 0.8); color: var(--text); }
+.jira-cards { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 6px; scrollbar-width: none; } /* scrolls, no visible bar */
+.jira-cards::-webkit-scrollbar, .jira-cols::-webkit-scrollbar { display: none; }
+.jira-cols { scrollbar-width: none; }
+.jira-col-empty { margin: 8px auto; color: var(--muted); opacity: 0.5; font-size: 11px; }
+.jira-card {
+  --cat: var(--accent);
+  flex: none; display: flex; flex-direction: column; gap: 5px; padding: 7px 8px 6px;
+  background: linear-gradient(180deg, rgba(20, 42, 72, 0.95), rgba(14, 30, 54, 0.95));
+  border: 1px solid rgba(29, 58, 95, 1); border-left: 3px solid var(--cat); border-radius: 2px;
+  cursor: grab; user-select: none; transition: transform 0.1s, border-color 0.1s, opacity 0.1s;
+}
+.jira-card:hover { border-color: rgba(79, 195, 255, 0.7); border-left-color: var(--cat); transform: translateY(-1px); }
+.jira-card:active { cursor: grabbing; }
+.jira-card.dragging { opacity: 0.35; }
+.jira-card.moving { opacity: 0.6; cursor: progress; }
+.jira-card-top { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.jira-type { font-size: 10px; color: var(--accent); }
+.jira-type.t-bug { color: var(--red); }
+.jira-type.t-story { color: var(--green); }
+.jira-type.t-epic { color: #b48cff; }
+.jira-key { font-family: 'Silkscreen', monospace; font-size: 10px; letter-spacing: 0.5px; color: var(--accent); }
+.jira-live { color: var(--green); font-size: 10px; }
+.jira-card-link { margin-left: auto; }
+.jira-summary { font-size: 12px; line-height: 1.3; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.jira-card-foot { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); }
+.jira-prio.p-highest, .jira-prio.p-high { color: #ff9f40; }
+.jira-prio.p-highest { color: var(--red); }
+.jira-moving { color: var(--yellow); }
+.jira-avatar {
+  margin-left: auto; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%;
+  font-size: 9px; font-weight: 700; color: var(--text); background: rgba(29, 58, 95, 1); border: 1px solid rgba(79, 195, 255, 0.3);
+}
+.jira-avatar.me { background: var(--accent-2); border-color: var(--accent); }
 
 .terminal-panel {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;

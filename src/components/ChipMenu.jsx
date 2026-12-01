@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadReviewTargets } from '../reviewTargets.js';
+import { loadReviewTargets, refMatchesTicket } from '../reviewTargets.js';
+import { isBranchName, jiraApi } from '../jira.js';
+import { loadLocal } from '../api.js';
 
 // Battle-Network "Custom" chip menu, opened from the custom gauge. Drawn from the chip_menu screenshot
 // (public/status/chip_menu.png, 150x202 game px) with chip icons dropped into the CHIP SELECT slots.
@@ -30,8 +32,18 @@ const OK_BTN = { x: g(273), y: g(342), w: g(62), h: g(46) };
 const CODE_LABEL = { top: g(357 - 315) + 0.35, h: g(19) }; // the dark label box under each slot (from the button's top)
 
 // Skill chips (bottom row). `skill` = the slash command run in Claude Code.
+// `mode` = what the top row holds while the skill is picked: 'review' = review targets, 'dev' = Jira tickets.
 export const SKILL_CHIPS = [
-  { id: 'skill:review-mega', kind: 'skill', skill: 'review-mega', name: 'MegaReview', icon: 9, art: 5, code: 'M' }, // AreaGrab chip
+  { id: 'skill:review-mega', kind: 'skill', skill: 'review-mega', name: 'MegaReview', icon: 9, art: 5, code: 'M', mode: 'review' }, // AreaGrab chip
+  { id: 'skill:megadev', kind: 'skill', skill: 'megadev', name: 'BeginDev', icon: 27, art: 6, code: 'D', mode: 'dev' }, // star chip
+];
+// Jira ticket chips (top row while BeginDev is picked) borrow these looks in order.
+const TICKET_LOOKS = [
+  { icon: 52, art: 9 },
+  { icon: 53, art: 10 },
+  { icon: 54, art: 13 },
+  { icon: 55, art: 14 },
+  { icon: 56, art: 16 },
 ];
 // Repo chips (top row) borrow these looks in order.
 const REPO_LOOKS = [
@@ -77,10 +89,12 @@ function Art({ chip, px }) {
 }
 
 // App places it: `left` / `top` (just right of the always-present chip rail, under its top cap) and `width`.
-export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 0, projects = [] }) {
+export default function ChipMenu({ open, onClose, onRun, onBeginDev, width, left = 0, top = 0, projects = [] }) {
   const [skill, setSkill] = useState(null); // skill chip id
   const [repos, setRepos] = useState([]); // repo chip ids, in order
   const [hover, setHover] = useState(null);
+  // BeginDev, after OK: Lan asks in his text box. { issues, repo (null = ask which), base }
+  const [ask, setAsk] = useState(null);
   const ref = useRef(null);
   // The slot rail + the menu together fill `width` exactly.
   const scale = width / MENU_W;
@@ -113,8 +127,38 @@ export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 
       live = false;
     };
   }, [open, projects]);
-  const repoChips = scan.targets.slice(0, REPO_SLOTS.length).map((t, i) => ({ ...t, ...REPO_LOOKS[i % REPO_LOOKS.length] }));
-  const hiddenTargets = scan.targets.length - repoChips.length;
+  // Jira tickets for BeginDev: the board's open tickets that haven't been started, i.e. no branch or worktree
+  // named after them in the workspace's repos (scan.refs) and not started from the IDE (pet.workItems).
+  const [jira, setJira] = useState({ loading: false, issues: [], error: null });
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setJira((j) => ({ ...j, loading: true }));
+    jiraApi
+      .board(loadLocal('pet.jiraBoard', null))
+      .then((d) => live && setJira({ loading: false, issues: d.configured ? d.issues : [], error: d.configured ? null : 'Jira is not set up (.env)' }))
+      .catch((e) => live && setJira({ loading: false, issues: [], error: e.message }));
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  const started = loadLocal('pet.workItems', {});
+  const newTickets = jira.issues
+    .filter((i) => i.category !== 'done' && !i.subtask && !started[i.key] && !(scan.refs || []).some((r) => refMatchesTicket(r, i.key)))
+    // mine first, then not-yet-started statuses (On Deck / To Do) before in-progress ones; board order otherwise
+    .sort((a, b) => (b.assignee?.me ? 1 : 0) - (a.assignee?.me ? 1 : 0) || (a.category === 'new' ? 0 : 1) - (b.category === 'new' ? 0 : 1));
+
+  const mode = SKILL_CHIPS.find((c) => c.id === skill)?.mode || 'review';
+  const repoChips =
+    mode === 'dev'
+      ? newTickets.slice(0, REPO_SLOTS.length).map((i, n) => ({
+          id: `ticket:${i.key}`, kind: 'ticket', issue: i, name: i.key,
+          code: /[a-z]/i.test(i.summary?.[0] || '') ? i.summary[0].toUpperCase() : '*',
+          detail: `${i.summary}\n${i.status}${i.assignee ? ` · ${i.assignee.name}` : ' · unassigned'}`,
+          ...TICKET_LOOKS[n % TICKET_LOOKS.length],
+        }))
+      : scan.targets.slice(0, REPO_SLOTS.length).map((t, i) => ({ ...t, ...REPO_LOOKS[i % REPO_LOOKS.length] }));
+  const hiddenTargets = (mode === 'dev' ? newTickets.length : scan.targets.length) - repoChips.length;
   const all = [...repoChips, ...SKILL_CHIPS];
   const byId = (id) => all.find((c) => c.id === id);
 
@@ -122,6 +166,15 @@ export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 
   // Enter = OK, Esc closes. Captured so letters don't also type into the editor.
   const keyRef = useRef(null);
   keyRef.current = (e) => {
+    // Lan is asking (BeginDev after OK): the keyboard belongs to his text box. Esc goes back to chip select.
+    if (ask) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setAsk(null);
+      }
+      return;
+    }
     if (e.key === 'Escape') return onClose();
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Enter') {
@@ -147,6 +200,7 @@ export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 
     setSkill(null);
     setRepos([]);
     setHover(null);
+    setAsk(null);
     const onKey = (e) => keyRef.current?.(e);
     // Clicks on the gauge (toggles it) or the sidebar resizer don't count as "outside".
     const onDown = (e) => ref.current && !ref.current.contains(e.target) && !e.target.closest('.cg, .resizer-x, .chip-rail') && onClose();
@@ -163,16 +217,63 @@ export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 
   // Art window: the hovered chip, else the last queued one, else empty.
   const shown = byId(hover) || byId(queue[queue.length - 1]);
   const pick = (chip) => {
-    if (chip.kind === 'skill') setSkill((s) => (s === chip.id ? null : chip.id));
-    else setRepos((r) => (r.includes(chip.id) ? r.filter((x) => x !== chip.id) : r.length < MAX_REPOS ? [...r, chip.id] : r));
+    if (chip.kind === 'skill') {
+      const next = skill === chip.id ? null : chip.id;
+      // The top row swaps between review targets and Jira tickets with the skill: drop picks of the other kind.
+      if ((SKILL_CHIPS.find((c) => c.id === next)?.mode || 'review') !== mode) setRepos([]);
+      setSkill(next);
+    } else setRepos((r) => (r.includes(chip.id) ? r.filter((x) => x !== chip.id) : r.length < MAX_REPOS ? [...r, chip.id] : r));
   };
   const ready = skill && repos.length > 0;
   const ok = () => {
     if (!ready) return;
     const s = byId(skill);
+    // BeginDev: the menu stays up and Lan asks for the repo (if there's more than one) and the base branch.
+    if (s.mode === 'dev') {
+      setAsk({ issues: repos.map((r) => byId(r).issue), repo: projects.length === 1 ? projects[0].path : null, base: 'main' });
+      return;
+    }
     onRun?.(repos.map((r) => ({ skill: s.skill, skillName: s.name, target: byId(r) })));
     onClose();
   };
+  const askKeys = ask?.issues.map((i) => i.key).join(', ');
+  const askOk = ask && isBranchName(ask.base);
+  const startDev = () => {
+    if (!askOk || !ask.repo) return;
+    onBeginDev?.({ issues: ask.issues, repo: ask.repo, base: ask.base.trim() });
+    onClose();
+  };
+  // What goes under Lan's words while he asks: repo buttons, or the branch field (Enter starts megadev).
+  const askUi = ask && (
+    <div className="chipm-ask">
+      {!ask.repo ? (
+        projects.map((p) => (
+          <button key={p.path} type="button" className="chipm-ask-opt" title={p.path} onClick={() => setAsk({ ...ask, repo: p.path })}>
+            ▸ {p.name || p.path.split(/[\\/]/).filter(Boolean).pop()}
+          </button>
+        ))
+      ) : (
+        <form
+          className="chipm-ask-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            startDev();
+          }}
+        >
+          <span className="chipm-ask-prompt">&gt;</span>
+          <input
+            className={`chipm-ask-input ${askOk ? '' : 'bad'}`}
+            value={ask.base}
+            autoFocus
+            spellCheck={false}
+            aria-label={`Base branch for ${askKeys}`}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => setAsk({ ...ask, base: e.target.value })}
+          />
+        </form>
+      )}
+    </div>
+  );
   const text = Math.round(px(5));
 
   const slot = (chip, [x, y], extra = '') => (
@@ -180,7 +281,13 @@ export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 
       key={chip.id + extra}
       className={`chipm-slot ${extra} ${!extra && queue.includes(chip.id) ? 'used' : ''}`}
       style={{ left: px(x - 1), top: px(y - 1) }}
-      title={chip.kind === 'skill' ? `${chip.name}: Claude skill /${chip.skill}` : `${chip.name}\n${chip.detail}\n→ /review-mega ${chip.args}`}
+      title={
+        chip.kind === 'skill'
+          ? `${chip.name}: Claude skill /${chip.skill}`
+          : chip.kind === 'ticket'
+            ? `${chip.name}: ${chip.detail}\n→ /megadev ${chip.name} (in a new worktree)`
+            : `${chip.name}\n${chip.detail}\n→ /review-mega ${chip.args}`
+      }
       onMouseEnter={() => setHover(chip.id)}
       onMouseLeave={() => setHover(null)}
       onClick={() => pick(chip)}
@@ -193,7 +300,23 @@ export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 
   // What Lan says in the dialogue window under the menu (reacts to the picks).
   const sk = byId(skill);
   const names = repos.map((r) => byId(r).name).join(', ');
-  const line = ready
+  const line = ask
+    ? !ask.repo
+      ? `Which repo should we build ${askKeys} in?`
+      : askOk
+        ? `Which branch should we base ${askKeys} on? Type it and hit Enter to jack in!`
+        : "Hmm, that doesn't look like a branch name. Try again?"
+    : mode === 'dev'
+    ? ready
+      ? `${sk.name} on ${names}! Hit OK, then pick the branch to build on!`
+      : jira.loading && !jira.issues.length
+        ? 'Pulling your tickets from Jira…'
+        : jira.error
+          ? `Couldn't reach Jira: ${jira.error}`
+          : !newTickets.length
+            ? 'Every open ticket already has a branch. Nothing new to start!'
+            : `${sk.name} loaded! Which ticket should we start?${hiddenTargets > 0 ? ` (${hiddenTargets} more didn't fit)` : ''}`
+    : ready
     ? `${sk.name} on ${names}! Hit OK and let's jack in!`
     : sk
       ? `${sk.name} loaded! Which repo should we run it on?`
@@ -207,7 +330,7 @@ export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 
               : scan.repos
                 ? 'No open PRs or local changes to review right now!'
                 : 'No git repos in the workspace yet!'
-            : `Found ${scan.targets.length} target${scan.targets.length > 1 ? 's' : ''}${hiddenTargets > 0 ? ` (${hiddenTargets} didn't fit)` : ''}. Pick a skill chip, then a PR or local changes!`;
+            : `Found ${scan.targets.length} target${scan.targets.length > 1 ? 's' : ''}${hiddenTargets > 0 ? ` (${hiddenTargets} didn't fit)` : ''}. Pick a skill chip, then a PR or local changes! (BeginDev starts a Jira ticket.)`;
   const r = px(MENU.cornerR);
 
   return (
@@ -238,28 +361,28 @@ export default function ChipMenu({ open, onClose, onRun, width, left = 0, top = 
           />
         </div>
       </div>
-      {UNDER_MENU === 'talk' && <NaviTalk text={line} scale={scale} room={talkRoom} />}
+      {UNDER_MENU === 'talk' && <NaviTalk text={line} prompt={askUi} scale={scale} room={talkRoom} />}
       {UNDER_MENU === 'anim' && <LoopAnim scale={scale} room={talkRoom} />}
       {UNDER_MENU === 'fill' &&
         (talkRoom / TALK_GAME_H >= TALK_MIN_SCALE ? (
           // the dialogue fills the window under the menu (no animation)
           <LoopAnim scale={scale} room={talkRoom} fill>
-            <NaviTalk text={line} scale={scale} room={talkRoom} fill={fillArea(scale, talkRoom)} />
+            <NaviTalk text={line} prompt={askUi} scale={scale} room={talkRoom} fill={fillArea(scale, talkRoom)} />
           </LoopAnim>
         ) : (
-          <NaviTalk text={line} scale={scale} room={talkRoom} />
+          <NaviTalk text={line} prompt={askUi} scale={scale} room={talkRoom} />
         ))}
       {UNDER_MENU === 'both' &&
         (talkRoom / TALK_GAME_H >= TALK_MIN_SCALE ? (
           // room for both: the dialogue floats over the animation
           <LoopAnim scale={scale} room={talkRoom}>
-            <NaviTalk text={line} scale={scale} room={talkRoom} overlay />
+            <NaviTalk text={line} prompt={askUi} scale={scale} room={talkRoom} overlay />
           </LoopAnim>
         ) : (
           // too short for the dialogue under the menu: animation alone there (if it fits), dialogue beside the menu
           <>
             <LoopAnim scale={scale} room={talkRoom} />
-            <NaviTalk text={line} scale={scale} room={talkRoom} />
+            <NaviTalk text={line} prompt={askUi} scale={scale} room={talkRoom} />
           </>
         ))}
       </div>
@@ -345,7 +468,7 @@ const TYPE_MS = 28;
 // Game px of height the window needs at a given scale: top margin 6 + portrait 61 + borders ~4 + bottom gap 4.
 const TALK_GAME_H = 6 + MUG.h + 4 + 4;
 const TALK_MIN_SCALE = 0.75; // below this it moves beside the menu instead
-function NaviTalk({ text, scale: menuScale, room, overlay = false, fill = null }) {
+function NaviTalk({ text, scale: menuScale, room, overlay = false, fill = null, prompt = null }) {
   // Under the menu at the menu's scale when there's room; shrunk to fit the height left if it's a bit
   // short; and if there's no real room (small windows) it moves beside the menu, over the dimmed editor.
   const fitScale = room > 0 ? Math.min(menuScale, room / TALK_GAME_H) : 0;
@@ -355,6 +478,12 @@ function NaviTalk({ text, scale: menuScale, room, overlay = false, fill = null }
   const [shown, setShown] = useState(0); // characters typed so far
   const [frame, setFrame] = useState(0);
   const talking = shown < text.length;
+  // The text box keeps its size: long lines scroll inside it, following the text as it types.
+  const textRef = useRef(null);
+  useEffect(() => {
+    const el = textRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [shown]);
 
   useEffect(() => {
     setShown(0);
@@ -403,12 +532,13 @@ function NaviTalk({ text, scale: menuScale, room, overlay = false, fill = null }
           className="chipm-mug"
           style={{ width: w, height: h, backgroundImage: `url(${MUG.src})`, backgroundSize: `${w * MUG.frames}px ${h}px`, backgroundPositionX: -frame * w }}
         />
-        <div className="chipm-bubble" style={{ minHeight: h + 3 * menuScale }}>
+        <div className="chipm-bubble" style={{ height: h + 3 * menuScale }}>
           <span className="chipm-speaker">LAN</span>
-          <p>
+          <p ref={textRef}>
             {text.slice(0, shown)}
             {talking && <span className="chipm-caret">▌</span>}
           </p>
+          {prompt}
         </div>
       </div>
     );
@@ -424,12 +554,13 @@ function NaviTalk({ text, scale: menuScale, room, overlay = false, fill = null }
         className="chipm-mug"
         style={{ width: w, height: h, backgroundImage: `url(${MUG.src})`, backgroundSize: `${w * MUG.frames}px ${h}px`, backgroundPositionX: -frame * w }}
       />
-      <div className="chipm-bubble" style={{ minHeight: overlay ? h + 4 : h }}> {/* +4: the portrait's border, so the two are the same height */}
+      <div className="chipm-bubble" style={{ height: overlay ? h + 4 : h }}> {/* +4: the portrait's border, so the two are the same height */}
         <span className="chipm-speaker">LAN</span>
-        <p>
+        <p ref={textRef}>
           {text.slice(0, shown)}
           {talking && <span className="chipm-caret">▌</span>}
         </p>
+        {prompt}
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ import { spawn, spawnSync, execFile } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import pty from '@lydell/node-pty';
 import { listFiles, search, loadTsProject, lint } from './code.js';
+import { mountJira } from './jira.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -273,6 +274,13 @@ app.get('/api/git/review-targets', async (req, res) => {
   try {
     defaultBranch = (await git(main, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).trim().replace(/^origin\//, '');
   } catch { /* unknown */ }
+  // Every local and origin branch name (the chip menu hides Jira tickets that already have a branch).
+  let branches = [];
+  try {
+    branches = (await git(main, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes/origin']))
+      .split(/\r?\n/).filter((b) => b && b !== 'origin' && b !== 'origin/HEAD').map((b) => b.replace(/^origin\//, ''));
+    branches = [...new Set(branches)];
+  } catch { /* no branches yet */ }
   let prs = [];
   let ghError = null;
   if (remote && /github/i.test(remote)) {
@@ -282,7 +290,7 @@ app.get('/api/git/review-targets', async (req, res) => {
       ghError = e.message.split('\n')[0];
     }
   }
-  res.json({ isRepo: true, root: main, name: path.basename(main), remote, defaultBranch, worktrees, prs, ghError });
+  res.json({ isRepo: true, root: main, name: path.basename(main), remote, defaultBranch, worktrees, branches, prs, ghError });
 });
 
 // Content of a file at HEAD (empty string if it doesn't exist there).
@@ -322,6 +330,9 @@ app.post('/api/code/lint', async (req, res) => {
     res.json({ source: null, error: e.message, messages: [] });
   }
 });
+
+// ---- Jira (JIRA panel + the megadev skill's helper) -----------------------------
+mountJira(app, { root: ROOT });
 
 // ---- notifications / build status ------------------------------------------
 // POST /api/notify { level: info|success|error|warning, title, message?, status? }
@@ -376,7 +387,8 @@ ptyWss.on('connection', async (ws, req) => {
       cols,
       rows,
       cwd,
-      env: { ...process.env, TERM_PROGRAM: 'pet-ide', COLORTERM: 'truecolor' },
+      // PET_IDE_URL: where tools run in this terminal (the megadev skill's Jira helper) reach this server.
+      env: { ...process.env, TERM_PROGRAM: 'pet-ide', COLORTERM: 'truecolor', PET_IDE_URL: `http://127.0.0.1:${PORT}` },
     });
   } catch (e) {
     ws.send(`\r\n\x1b[31mFailed to start shell: ${e.message}\x1b[0m\r\n`);
